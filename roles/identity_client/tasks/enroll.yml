@@ -1,0 +1,78 @@
+---
+- name: Install packages
+  ansible.builtin.package:
+    name: "{{ _identity_packages }}"
+    state: present
+
+- name: Host keytab
+  ansible.builtin.import_tasks: keytab.yml
+
+- name: Write sssd.conf
+  ansible.builtin.template:
+    src: sssd.conf.j2
+    dest: /etc/sssd/sssd.conf
+    owner: root
+    group: root
+    mode: "0600"
+  notify: Restart sssd
+
+- name: Route passwd/group lookups through sssd (Alpine)
+  ansible.builtin.template:
+    src: nsswitch.conf.j2
+    dest: /etc/nsswitch.conf
+    mode: "0644"
+  when: ansible_facts.os_family == 'Alpine'
+  notify: Restart nscd
+
+- name: Install sssd service (Alpine)
+  ansible.builtin.template:
+    src: identity-sssd.initd.j2
+    dest: /etc/init.d/identity-sssd
+    mode: "0755"
+  when: ansible_facts.os_family == 'Alpine'
+
+- name: Disable the packaged sssd service (Alpine)
+  ansible.builtin.service:
+    name: sssd
+    state: stopped
+    enabled: false
+  when: ansible_facts.os_family == 'Alpine'
+
+- name: Start services
+  ansible.builtin.service:
+    name: "{{ item }}"
+    state: started
+    enabled: true
+  loop: "{{ _identity_services }}"
+
+- name: PAM
+  ansible.builtin.include_tasks: "pam-{{ ansible_facts.os_family }}.yml"
+  when: identity_client_manage_pam
+
+# Alpine's Kerberos sshd has no PAM, so pam_mkhomedir never runs for SSH
+# logins: create homes for the directory users allowed on this host.
+- name: Create home directories (Alpine)
+  ansible.builtin.file:
+    path: "{{ item.home | default(identity_home_base ~ '/' ~ item.name) }}"
+    state: directory
+    owner: "{{ item.uid }}"
+    group: "{{ item.uid }}"
+    mode: "0700"
+  loop: "{{ identity_users | rejectattr('state', 'defined') | list }}"
+  loop_control:
+    label: "{{ item.name }}"
+  when:
+    - ansible_facts.os_family == 'Alpine'
+    - item.groups | default([]) | intersect(_identity_access_groups) | length > 0
+
+- name: sudo
+  ansible.builtin.import_tasks: sudo.yml
+  when: identity_client_manage_sudo
+
+- name: Configure sshd
+  ansible.builtin.template:
+    src: sshd-identity.conf.j2
+    dest: /etc/ssh/sshd_config.d/50-identity.conf
+    mode: "0644"
+  when: identity_client_manage_sshd
+  notify: restart sshd

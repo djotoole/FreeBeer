@@ -1,0 +1,5 @@
+---
+- name: Sync users, groups and principals into the directory
+  hosts: "{{ groups['identity_servers'] | first }}"
+  roles:
+    - identity_data

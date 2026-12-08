@@ -1,0 +1,26 @@
+---
+- name: Delete principals of removed users
+  ansible.builtin.command: kadmin.local -q "delprinc -force {{ item.name }}@{{ identity_realm }}"
+  loop: "{{ _identity_absent_users }}"
+  loop_control:
+    label: "{{ item.name }}"
+  when: (item.name ~ '@' ~ identity_realm) in _identity_princs.stdout_lines
+  changed_when: true
+  register: _identity_kadmin
+  failed_when: _identity_kadmin.rc != 0 or _identity_kadmin.stderr is search(identity_kadmin_error_regex)
+
+- name: Delete removed users and their private groups
+  community.general.ldap_entry:
+    dn: "{{ item }}"
+    state: absent
+  loop: >-
+    {{ _identity_absent_users | map(attribute='name') | map('regex_replace', '^(.*)$', 'uid=\1,' ~ _identity_people_dn) | list
+     + _identity_absent_users | map(attribute='name') | map('regex_replace', '^(.*)$', 'cn=\1,' ~ _identity_groups_dn) | list }}
+
+- name: Delete removed groups
+  community.general.ldap_entry:
+    dn: "cn={{ item.name }},{{ _identity_groups_dn }}"
+    state: absent
+  loop: "{{ _identity_absent_groups }}"
+  loop_control:
+    label: "{{ item.name }}"

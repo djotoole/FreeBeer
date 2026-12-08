@@ -1,0 +1,17 @@
+// Zed project settings: open Ansible YAML with the Ansible language server
+// (install the "Ansible" extension) instead of plain YAML.
+{
+  "file_types": {
+    "Ansible": [
+      "site.yml",
+      "playbooks/*.yml",
+      "roles/**/tasks/*.yml",
+      "roles/**/handlers/*.yml",
+      "roles/**/defaults/*.yml",
+      "roles/**/vars/*.yml",
+      "roles/**/meta/*.yml",
+      "inventory/**/*.yml"
+    ]
+  },
+  "tab_size": 2
+}

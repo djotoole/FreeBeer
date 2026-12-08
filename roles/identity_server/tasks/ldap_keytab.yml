@@ -1,0 +1,28 @@
+---
+- name: Check LDAP service principal
+  ansible.builtin.shell: kadmin.local -q "getprinc ldap/{{ identity_fqdn }}" 2>&1 | grep -q '^Principal:'
+  register: _identity_ldap_princ
+  changed_when: false
+  failed_when: false
+
+- name: Create LDAP service principal
+  ansible.builtin.command: kadmin.local -q "addprinc -randkey ldap/{{ identity_fqdn }}"
+  when: _identity_ldap_princ.rc != 0
+  changed_when: true
+  register: _identity_kadmin
+  failed_when: _identity_kadmin.rc != 0 or _identity_kadmin.stderr is search(identity_kadmin_error_regex)
+
+- name: Export LDAP keytab
+  ansible.builtin.command: kadmin.local -q "ktadd -norandkey -k {{ identity_ldap_keytab }} ldap/{{ identity_fqdn }}"
+  args:
+    creates: "{{ identity_ldap_keytab }}"
+  register: _identity_kadmin
+  failed_when: _identity_kadmin.rc != 0 or _identity_kadmin.stderr is search(identity_kadmin_error_regex)
+  notify: Restart slapd
+
+- name: Restrict LDAP keytab
+  ansible.builtin.file:
+    path: "{{ identity_ldap_keytab }}"
+    owner: root
+    group: ldap
+    mode: "0640"

@@ -1,0 +1,8 @@
+---
+identity_users: []
+identity_groups: []
+identity_initial_passwords: {}
+identity_default_shell: /bin/sh
+identity_home_base: /home
+identity_min_id: 10000
+identity_kadmin_error_regex: "usage:|while |[Ee]rror|does not exist|[Ii]nvalid|[Cc]annot"

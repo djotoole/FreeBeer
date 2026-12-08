@@ -1,0 +1,50 @@
+# {{ ansible_managed }}
+{% set server_names = [] %}
+{% for h in identity_server_hosts %}{% set _ = server_names.append(hostvars[h].identity_fqdn | default(h)) %}{% endfor %}
+[sssd]
+services = nss, pam, ssh
+domains = {{ identity_domain }}
+
+[nss]
+filter_users = root
+filter_groups = root
+
+[pam]
+
+[ssh]
+
+[domain/{{ identity_domain }}]
+id_provider = ldap
+auth_provider = krb5
+chpass_provider = krb5
+{% if _identity_access_groups | length > 0 %}
+access_provider = simple
+simple_allow_groups = {{ _identity_access_groups | join(', ') }}
+{% else %}
+# No access rule matches this host: no directory user may log in.
+access_provider = deny
+{% endif %}
+min_id = {{ identity_min_id }}
+cache_credentials = {{ identity_client_sssd_cache_credentials | bool | lower }}
+
+ldap_uri = {{ server_names | map('regex_replace', '^', 'ldap://') | join(', ') }}
+ldap_search_base = {{ identity_base_dn }}
+ldap_user_search_base = ou=people,{{ identity_base_dn }}
+ldap_group_search_base = ou=groups,{{ identity_base_dn }}
+ldap_schema = rfc2307
+ldap_user_ssh_public_key = sshPublicKey
+# Bind with the host keytab; GSSAPI encrypts the session (minssf 56), so
+# StartTLS is off until slapd gets a certificate.
+ldap_id_use_start_tls = false
+ldap_sasl_mech = GSSAPI
+ldap_sasl_authid = host/{{ identity_fqdn }}@{{ identity_realm }}
+ldap_sasl_minssf = 56
+ldap_krb5_keytab = /etc/krb5.keytab
+ldap_krb5_init_creds = true
+
+krb5_realm = {{ identity_realm }}
+krb5_server = {{ server_names | join(', ') }}
+krb5_kpasswd = {{ hostvars[identity_primary_server].identity_fqdn | default(identity_primary_server) }}
+krb5_validate = true
+krb5_keytab = /etc/krb5.keytab
+krb5_store_password_if_offline = {{ identity_client_sssd_cache_credentials | bool | lower }}

@@ -1,0 +1,4 @@
+# {{ ansible_managed }}
+cfgfile="/etc/openldap/slapd.conf"
+listen_uris="{{ identity_ldap_listen_uris }}"
+KRB5_KTNAME="{{ identity_ldap_keytab }}"

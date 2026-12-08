@@ -1,0 +1,9 @@
+---
+# Alpine ships PAM stacks in /usr/lib/pam.d; files in /etc/pam.d override them.
+# sudo-rs and su use these through the "other" service.
+- name: Write PAM base stacks
+  ansible.builtin.template:
+    src: "pam-alpine/{{ item }}.j2"
+    dest: "/etc/pam.d/{{ item }}"
+    mode: "0644"
+  loop: [base-auth, base-account, base-password, base-session]

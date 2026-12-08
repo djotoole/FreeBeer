@@ -1,0 +1,54 @@
+---
+# Declarative directory data, synced into LDAP + Kerberos by the
+# identity_data role. Removing an entry from these lists does NOT delete it:
+# set "state: absent" first, run the playbook, then remove the entry.
+
+identity_users:
+  - name: alice
+    uid: 10001                    # also the gid of her private group
+    full_name: Alice Example
+    email: alice@example.lan
+    shell: /bin/sh
+    groups: [admins]
+    ssh_keys:
+      - ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExampleExampleExampleExampleExampleExample alice@laptop
+  - name: bob
+    uid: 10002
+    full_name: Bob Example
+    groups: [web-ops]
+  # - name: carol
+  #   uid: 10003
+  #   state: absent
+
+identity_groups:
+  - name: admins
+    gid: 20001
+    description: Full administrators
+  - name: web-ops
+    gid: 20002
+    description: Web server operators
+
+# Who may log in where. hostgroups are inventory groups ("all" = every client).
+# A client that matches no rule allows no directory user to log in.
+identity_access_rules:
+  - name: admins-everywhere
+    hostgroups: [all]
+    groups: [admins]
+  - name: web-ops-on-web
+    hostgroups: [web]
+    groups: [web-ops]
+
+# Rendered to /etc/sudoers.d/identity on each matching client.
+identity_sudo_rules:
+  - name: admins-full
+    hostgroups: [all]
+    groups: [admins]
+    commands: [ALL]
+  - name: web-ops-restart-nginx
+    hostgroups: [web]
+    groups: [web-ops]
+    runas: root
+    nopasswd: true
+    commands:
+      - /sbin/rc-service nginx restart
+      - /usr/bin/systemctl restart nginx

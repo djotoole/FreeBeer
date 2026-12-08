@@ -1,0 +1,4 @@
+---
+- name: Enable sss and mkhomedir PAM profiles
+  ansible.builtin.command: pam-auth-update --enable sss --enable mkhomedir
+  changed_when: false

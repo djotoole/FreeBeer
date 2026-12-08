@@ -1,0 +1,21 @@
+---
+- name: Validate directory data
+  ansible.builtin.import_tasks: validate.yml
+
+- name: Sync LDAP entries and Kerberos principals
+  module_defaults:
+    community.general.ldap_entry:
+      server_uri: ldapi:///
+      sasl_class: external
+    community.general.ldap_attrs:
+      server_uri: ldapi:///
+      sasl_class: external
+  block:
+    - name: Groups
+      ansible.builtin.import_tasks: groups.yml
+
+    - name: Users
+      ansible.builtin.import_tasks: users.yml
+
+    - name: Removals
+      ansible.builtin.import_tasks: remove.yml

@@ -1,0 +1,47 @@
+---
+- name: Write kdc.conf
+  ansible.builtin.template:
+    src: kdc.conf.j2
+    dest: "{{ identity_kdc_dir }}/kdc.conf"
+    mode: "0644"
+  notify:
+    - Restart krb5kdc
+    - Restart kadmind
+
+- name: Write kadm5.acl
+  ansible.builtin.copy:
+    dest: "{{ identity_kdc_dir }}/kadm5.acl"
+    content: |
+      # Managed by Ansible (identity_server)
+      */admin@{{ identity_realm }} *
+    mode: "0600"
+  notify: Restart kadmind
+
+# Creates cn=krbcontainer and the realm (K/M, krbtgt, kadmin/*) in LDAP and
+# stashes the master key. Binds over ldapi with SASL EXTERNAL, so no LDAP
+# service passwords exist anywhere.
+- name: Create Kerberos realm in LDAP
+  ansible.builtin.command:
+    argv:
+      - kdb5_ldap_util
+      - -H
+      - ldapi:///
+      - create
+      - -subtrees
+      - "ou=people,{{ identity_base_dn }}"
+      - -sscope
+      - sub
+      - -r
+      - "{{ identity_realm }}"
+      - -s
+      - -P
+      - "{{ identity_kdc_master_password }}"
+    creates: "{{ identity_kdc_dir }}/.k5.{{ identity_realm }}"
+  no_log: true
+
+- name: Start Kerberos services
+  ansible.builtin.service:
+    name: "{{ item }}"
+    state: started
+    enabled: true
+  loop: [krb5kdc, krb5kadmind]

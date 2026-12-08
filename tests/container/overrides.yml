@@ -1,0 +1,5 @@
+---
+# Containers are offline after the image build and already on edge.
+identity_alpine_edge: false
+identity_apk_update_cache: false
+identity_manage_etc_hosts: true

@@ -1,0 +1,11 @@
+---
+- name: Check authselect profile
+  ansible.builtin.command: authselect current --raw
+  register: _identity_authselect
+  changed_when: false
+  failed_when: false
+
+- name: Select sssd profile with mkhomedir
+  ansible.builtin.command: authselect select sssd with-mkhomedir --force
+  when: _identity_authselect.stdout | trim != 'sssd with-mkhomedir'
+  changed_when: true

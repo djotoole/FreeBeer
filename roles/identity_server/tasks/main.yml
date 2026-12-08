@@ -1,0 +1,26 @@
+---
+- name: Check platform and secrets
+  ansible.builtin.assert:
+    that:
+      - ansible_facts.os_family == 'Alpine'
+      - identity_kdc_master_password is defined
+      - identity_kdc_master_password | length >= 12
+    fail_msg: >-
+      identity_server supports Alpine only, and needs identity_kdc_master_password
+      (12+ characters) from group_vars/all/vault.yml.
+    quiet: true
+
+- name: Install packages
+  community.general.apk:
+    name: "{{ identity_server_packages }}"
+    state: present
+    update_cache: "{{ identity_apk_update_cache }}"
+
+- name: LDAP server
+  ansible.builtin.import_tasks: ldap.yml
+
+- name: Kerberos KDC
+  ansible.builtin.import_tasks: kerberos.yml
+
+- name: LDAP service principal and keytab
+  ansible.builtin.import_tasks: ldap_keytab.yml

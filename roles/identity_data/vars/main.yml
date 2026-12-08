@@ -1,0 +1,7 @@
+---
+_identity_absent_users: "{{ identity_users | selectattr('state', 'defined') | selectattr('state', 'eq', 'absent') | list }}"
+_identity_present_users: "{{ identity_users | rejectattr('name', 'in', _identity_absent_users | map(attribute='name') | list) | list }}"
+_identity_absent_groups: "{{ identity_groups | selectattr('state', 'defined') | selectattr('state', 'eq', 'absent') | list }}"
+_identity_present_groups: "{{ identity_groups | rejectattr('name', 'in', _identity_absent_groups | map(attribute='name') | list) | list }}"
+_identity_people_dn: "ou=people,{{ identity_base_dn }}"
+_identity_groups_dn: "ou=groups,{{ identity_base_dn }}"

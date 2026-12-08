@@ -1,0 +1,5 @@
+---
+- name: Identity servers (OpenLDAP + MIT Kerberos)
+  hosts: identity_servers
+  roles:
+    - identity_server

@@ -1,0 +1,41 @@
+---
+# The host principal is created on the primary server and its existing keys
+# exported (-norandkey), so re-running never invalidates a working keytab.
+- name: Check host keytab
+  ansible.builtin.shell: klist -k /etc/krb5.keytab 2>/dev/null | grep -qF ' host/{{ identity_fqdn }}@{{ identity_realm }}'
+  register: _identity_keytab
+  changed_when: false
+  failed_when: false
+
+- name: Create and install host keytab
+  when: _identity_keytab.rc != 0
+  block:
+    - name: Create host principal
+      ansible.builtin.shell: |
+        kadmin.local -q "getprinc host/{{ identity_fqdn }}" 2>&1 | grep -q '^Principal:' && exit 0
+        kadmin.local -q "addprinc -randkey host/{{ identity_fqdn }}" 2>&1 | grep -q '^Principal .* created' || exit 1
+        echo created
+      register: _identity_hostprinc
+      changed_when: "'created' in _identity_hostprinc.stdout"
+      delegate_to: "{{ identity_primary_server }}"
+
+    - name: Export host keytab
+      ansible.builtin.shell: |
+        set -eu
+        d=$(mktemp -d)
+        trap 'rm -rf "$d"' EXIT
+        kadmin.local -q "ktadd -norandkey -k $d/kt host/{{ identity_fqdn }}" >/dev/null 2>&1
+        test -s "$d/kt"
+        base64 "$d/kt" | tr -d '\n'
+      register: _identity_keytab_b64
+      changed_when: false
+      delegate_to: "{{ identity_primary_server }}"
+      no_log: true
+
+    - name: Install host keytab
+      ansible.builtin.shell: umask 077 && base64 -d > /etc/krb5.keytab
+      args:
+        stdin: "{{ _identity_keytab_b64.stdout }}"
+      changed_when: true
+      no_log: true
+      notify: Restart sssd

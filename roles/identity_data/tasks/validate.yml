@@ -1,0 +1,21 @@
+---
+- name: Check user and group definitions
+  ansible.builtin.assert:
+    that:
+      - _names | unique | length == _names | length
+      - _ids | unique | length == _ids | length
+      - _ids | reject('ge', identity_min_id) | list | length == 0
+      - _names | reject('match', '^[a-z_][a-z0-9_-]{0,31}$') | list | length == 0
+      - _unknown_groups | length == 0
+      - identity_initial_passwords.values() | select('search', '["\\\\]') | list | length == 0
+    fail_msg: >-
+      Directory data is invalid. Names (users and groups share one namespace,
+      because every user gets a private group) and ids must be unique, ids
+      must be >= {{ identity_min_id }}, names must be lowercase POSIX names,
+      user groups must be declared ({{ _unknown_groups | join(', ') }}), and
+      passwords must not contain double quotes or backslashes.
+    quiet: true
+  vars:
+    _names: "{{ identity_users | map(attribute='name') | list + identity_groups | map(attribute='name') | list }}"
+    _ids: "{{ identity_users | map(attribute='uid') | list + identity_groups | map(attribute='gid') | list }}"
+    _unknown_groups: "{{ _identity_present_users | map(attribute='groups', default=[]) | flatten | unique | difference(_identity_present_groups | map(attribute='name')) }}"

@@ -1,0 +1,32 @@
+---
+- name: Load platform settings
+  ansible.builtin.include_vars: "{{ ansible_facts.os_family }}.yml"
+
+- name: Start with no rules for this host
+  ansible.builtin.set_fact:
+    _identity_access_groups: []
+    _identity_sudo_rules: []
+
+- name: Collect access rules for this host
+  ansible.builtin.set_fact:
+    _identity_access_groups: "{{ (_identity_access_groups + item.groups) | unique | sort }}"
+  loop: "{{ identity_access_rules }}"
+  loop_control:
+    label: "{{ item.name }}"
+  when: item.hostgroups | intersect(group_names + ['all']) | length > 0
+
+- name: Collect sudo rules for this host
+  ansible.builtin.set_fact:
+    _identity_sudo_rules: "{{ _identity_sudo_rules + [item] }}"
+  loop: "{{ identity_sudo_rules }}"
+  loop_control:
+    label: "{{ item.name }}"
+  when: item.hostgroups | intersect(group_names + ['all']) | length > 0
+
+- name: Enroll
+  ansible.builtin.include_tasks: enroll.yml
+  when: identity_client_state == 'present'
+
+- name: Unenroll
+  ansible.builtin.include_tasks: unenroll.yml
+  when: identity_client_state == 'absent'

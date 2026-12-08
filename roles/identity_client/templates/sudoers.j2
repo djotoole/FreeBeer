@@ -1,0 +1,11 @@
+# {{ ansible_managed }}
+{% for rule in _identity_sudo_rules %}
+# {{ rule.name }}
+{%   set cmds = [] %}
+{%   for c in rule.commands %}
+{%     set _ = cmds.append(c if c == 'ALL' else (c | regex_replace('([\\\\,:=])', '\\\\\\1'))) %}
+{%   endfor %}
+{%   for g in rule.groups %}
+%{{ g }} ALL=({{ rule.runas | default('ALL') }}) {{ 'NOPASSWD: ' if rule.nopasswd | default(false) else '' }}{{ cmds | join(', ') }}
+{%   endfor %}
+{% endfor %}

@@ -1,0 +1,24 @@
+---
+- name: Restart sssd
+  ansible.builtin.service:
+    name: "{{ _identity_sssd_service }}"
+    state: restarted
+
+- name: Restart nscd
+  ansible.builtin.service:
+    name: nscd
+    state: restarted
+  when: ansible_facts.os_family == 'Alpine'
+
+# Both listen on "restart sshd": the check runs first and stops the restart
+# if the configuration is invalid.
+- name: Check sshd config
+  ansible.builtin.command: "{{ _identity_sshd_binary }} -t"
+  changed_when: false
+  listen: restart sshd
+
+- name: Restart sshd
+  listen: restart sshd
+  ansible.builtin.service:
+    name: "{{ _identity_sshd_service }}"
+    state: restarted

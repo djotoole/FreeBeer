@@ -1,0 +1,15 @@
+---
+- name: Restart slapd
+  ansible.builtin.service:
+    name: slapd
+    state: restarted
+
+- name: Restart krb5kdc
+  ansible.builtin.service:
+    name: krb5kdc
+    state: restarted
+
+- name: Restart kadmind
+  ansible.builtin.service:
+    name: krb5kadmind
+    state: restarted

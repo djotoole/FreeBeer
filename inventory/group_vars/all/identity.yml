@@ -1,0 +1,21 @@
+---
+# Realm-wide settings shared by every role.
+identity_domain: example.lan
+identity_realm: "{{ identity_domain | upper }}"
+identity_base_dn: "dc={{ identity_domain.split('.') | join(',dc=') }}"
+
+# Servers come from the identity_servers inventory group; the first one is the
+# primary (kadmin/kpasswd, where principals and keytabs are created).
+identity_server_hosts: "{{ groups['identity_servers'] }}"
+identity_primary_server: "{{ identity_server_hosts | first }}"
+
+# Write the servers into /etc/hosts on every host (useful until DNS, e.g. the
+# Pi-hole sync, publishes them).
+identity_manage_etc_hosts: false
+
+# Alpine hosts are switched to the edge repositories, including edge/testing
+# (sssd is only packaged there). Changing repositories triggers a full
+# "apk upgrade --available".
+identity_alpine_edge: true
+identity_alpine_edge_testing: true
+identity_alpine_mirror: https://dl-cdn.alpinelinux.org/alpine

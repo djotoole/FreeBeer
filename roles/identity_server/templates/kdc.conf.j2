@@ -1,0 +1,24 @@
+# {{ ansible_managed }}
+[kdcdefaults]
+    kdc_ports = 88
+    kdc_tcp_ports = 88
+
+[realms]
+    {{ identity_realm }} = {
+        database_module = ldap
+        acl_file = {{ identity_kdc_dir }}/kadm5.acl
+        key_stash_file = {{ identity_kdc_dir }}/.k5.{{ identity_realm }}
+        max_life = {{ identity_kdc_max_life }}
+        max_renewable_life = {{ identity_kdc_max_renewable_life }}
+        supported_enctypes = {{ identity_kdc_enctypes | join(' ') }}
+    }
+
+[dbmodules]
+    ldap = {
+        db_library = kldap
+        ldap_servers = ldapi:///
+        ldap_kerberos_container_dn = cn=krbcontainer,{{ identity_base_dn }}
+        ldap_kdc_sasl_mech = EXTERNAL
+        ldap_kadmind_sasl_mech = EXTERNAL
+        ldap_conns_per_server = 5
+    }

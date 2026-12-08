@@ -1,0 +1,13 @@
+---
+# Copy to vault.yml and encrypt:  ansible-vault encrypt inventory/group_vars/all/vault.yml
+# Passwords must not contain double quotes or backslashes (they are passed to
+# kadmin.local -q).
+
+# Master key password for the Kerberos database (stashed on the servers).
+identity_kdc_master_password: change-me-long-random
+
+# Optional initial passwords for new users. They must change them at first
+# login (+needchange). Users without one get a random key and cannot log in
+# until an admin runs:  kadmin.local -q "cpw <name>"
+identity_initial_passwords:
+  alice: change-me-alice

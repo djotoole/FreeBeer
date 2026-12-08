@@ -1,0 +1,15 @@
+#!/sbin/openrc-run
+# {{ ansible_managed }}
+# Replaces Alpine's sssd script, which combines "sssd -D" with
+# command_background and loses track of the daemon.
+name="sssd"
+command="/usr/sbin/sssd"
+command_args="-i --logger=files"
+supervisor="supervise-daemon"
+respawn_delay=5
+
+depend() {
+	need net localmount
+	after firewall
+	before nscd sshd
+}

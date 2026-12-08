@@ -1,0 +1,7 @@
+# {{ ansible_managed }}
+session  include     base-session-noninteractive
+session  optional    pam_mkhomedir.so umask=0077
+session  optional    pam_sss.so
+-session optional    pam_rundir.so
+-session optional    pam_elogind.so
+-session optional    pam_openrc.so

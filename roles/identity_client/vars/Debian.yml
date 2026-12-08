@@ -1,0 +1,14 @@
+---
+_identity_packages:
+  - sssd-ldap
+  - sssd-krb5
+  - libnss-sss
+  - libpam-sss
+  - krb5-user
+  - sudo
+_identity_sssd_service: sssd
+_identity_services: [sssd]
+_identity_sshd_binary: /usr/sbin/sshd
+_identity_sshd_service: ssh
+_identity_sudoers_includedir: false
+_identity_visudo: /usr/sbin/visudo

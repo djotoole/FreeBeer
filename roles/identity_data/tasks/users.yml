@@ -1,0 +1,56 @@
+---
+- name: Create users
+  community.general.ldap_entry:
+    dn: "uid={{ item.name }},{{ _identity_people_dn }}"
+    objectClass: [inetOrgPerson, posixAccount, ldapPublicKey]
+    attributes:
+      uid: "{{ item.name }}"
+      cn: "{{ item.full_name | default(item.name) }}"
+      sn: "{{ (item.full_name | default(item.name)).split() | last }}"
+      uidNumber: "{{ item.uid }}"
+      gidNumber: "{{ item.uid }}"
+      homeDirectory: "{{ identity_home_base }}/{{ item.name }}"
+  loop: "{{ _identity_present_users }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: Set user attributes
+  community.general.ldap_attrs:
+    dn: "uid={{ item.name }},{{ _identity_people_dn }}"
+    state: exact
+    attributes:
+      cn: "{{ item.full_name | default(item.name) }}"
+      sn: "{{ (item.full_name | default(item.name)).split() | last }}"
+      givenName: "{{ [(item.full_name.split() | first)] if item.full_name is defined and item.full_name.split() | length > 1 else [] }}"
+      mail: "{{ [item.email] if item.email is defined else [] }}"
+      uidNumber: "{{ item.uid | string }}"
+      gidNumber: "{{ item.uid | string }}"
+      homeDirectory: "{{ item.home | default(identity_home_base ~ '/' ~ item.name) }}"
+      loginShell: "{{ item.shell | default(identity_default_shell) }}"
+      sshPublicKey: "{{ item.ssh_keys | default([]) }}"
+  loop: "{{ _identity_present_users }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: List Kerberos principals
+  ansible.builtin.command: kadmin.local -q listprincs
+  register: _identity_princs
+  changed_when: false
+
+# The principal is stored on the user's own LDAP entry (-x dn=...), so the
+# directory has one object per user, as in FreeIPA.
+- name: Create user principals
+  ansible.builtin.command:
+    argv: [kadmin.local, -q, "{{ _cmd }}"]
+  vars:
+    _pw: "{{ identity_initial_passwords[item.name] | default('') }}"
+    _keyopt: "{{ ('+needchange -pw \"' ~ _pw ~ '\"') if _pw else '-randkey' }}"
+    _cmd: "addprinc {{ _keyopt }} -x dn=uid={{ item.name }},{{ _identity_people_dn }} {{ item.name }}@{{ identity_realm }}"
+  register: _identity_kadmin
+  failed_when: _identity_kadmin.rc != 0 or _identity_kadmin.stderr is search(identity_kadmin_error_regex)
+  loop: "{{ _identity_present_users }}"
+  loop_control:
+    label: "{{ item.name }}"
+  when: (item.name ~ '@' ~ identity_realm) not in _identity_princs.stdout_lines
+  changed_when: true
+  no_log: "{{ item.name in identity_initial_passwords }}"

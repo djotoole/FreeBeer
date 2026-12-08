@@ -1,0 +1,18 @@
+---
+identity_client_state: present          # absent = unenroll
+identity_fqdn: "{{ inventory_hostname }}"
+identity_access_rules: []
+identity_sudo_rules: []
+identity_min_id: 10000
+
+identity_client_manage_pam: true
+identity_client_manage_sshd: true
+identity_client_manage_sudo: true
+identity_client_sssd_cache_credentials: true
+
+# Alpine: sshd is the Kerberos build (GSSAPI + Kerberos password checks) but
+# has no PAM, so login access is enforced with AllowGroups. These local groups
+# keep SSH access alongside the directory groups from identity_access_rules.
+identity_client_ssh_local_groups: [root, wheel]
+identity_users: []
+identity_home_base: /home

@@ -1,0 +1,6 @@
+# {{ ansible_managed }}
+{{ identity_alpine_mirror }}/edge/main
+{{ identity_alpine_mirror }}/edge/community
+{% if identity_alpine_edge_testing %}
+{{ identity_alpine_mirror }}/edge/testing
+{% endif %}

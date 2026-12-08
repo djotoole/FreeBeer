@@ -1,0 +1,30 @@
+---
+- name: Use sudo-rs (PAM-enabled) instead of Alpine's sudo
+  ansible.builtin.command: apk add sudo-rs '!sudo'
+  register: _identity_sudors
+  changed_when: "'Installing' in _identity_sudors.stdout or 'Purging' in _identity_sudors.stdout"
+  when: ansible_facts.os_family == 'Alpine'
+
+- name: Create /etc/sudoers.d
+  ansible.builtin.file:
+    path: /etc/sudoers.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0750"
+
+- name: Include /etc/sudoers.d
+  ansible.builtin.lineinfile:
+    path: /etc/sudoers
+    line: "@includedir /etc/sudoers.d"
+    validate: "{{ _identity_visudo }} -c -f %s"
+  when: _identity_sudoers_includedir
+
+- name: Write sudo rules
+  ansible.builtin.template:
+    src: sudoers.j2
+    dest: /etc/sudoers.d/identity
+    owner: root
+    group: root
+    mode: "0440"
+    validate: "{{ _identity_visudo }} -c -f %s"

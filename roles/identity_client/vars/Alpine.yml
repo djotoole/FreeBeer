@@ -1,0 +1,13 @@
+---
+_identity_packages:
+  - sssd
+  - musl-nscd        # musl has no NSS: lookups go through nscd -> libnss_sss
+  - krb5
+  - linux-pam
+  - openssh-server-krb5
+_identity_sssd_service: identity-sssd
+_identity_services: [identity-sssd, nscd]
+_identity_sshd_binary: /usr/sbin/sshd.krb5
+_identity_sshd_service: sshd
+_identity_sudoers_includedir: true
+_identity_visudo: /usr/bin/visudo

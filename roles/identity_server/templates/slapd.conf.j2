@@ -1,0 +1,47 @@
+# {{ ansible_managed }}
+include     /etc/openldap/schema/core.schema
+include     /etc/openldap/schema/cosine.schema
+include     /etc/openldap/schema/inetorgperson.schema
+include     /etc/openldap/schema/nis.schema
+include     /etc/openldap/schema/openssh-lpk.schema
+include     /etc/openldap/schema/kerberos.schema
+
+modulepath  /usr/lib/openldap
+moduleload  back_mdb.so
+
+# Clients authenticate with Kerberos (SASL GSSAPI) using their host keytab.
+sasl-host   {{ identity_fqdn }}
+sasl-realm  {{ identity_realm }}
+sasl-secprops noanonymous,minssf=56
+# alice@REALM -> her directory entry, so "self" ACLs work.
+authz-regexp "^uid=([^,/]+)(,cn={{ identity_realm | lower }})?,cn=gssapi,cn=auth$"
+             "uid=$1,ou=people,{{ identity_base_dn }}"
+
+# Local root over ldapi (SASL EXTERNAL) is the administrator: used by Ansible,
+# kdb5_ldap_util, krb5kdc and kadmind. There is no rootpw.
+database    config
+access to * by dn.exact="gidNumber=0+uidNumber=0,cn=peercred,cn=external,cn=auth" manage
+            by * none
+
+database    mdb
+maxsize     {{ identity_ldap_db_maxsize }}
+suffix      "{{ identity_base_dn }}"
+rootdn      "gidNumber=0+uidNumber=0,cn=peercred,cn=external,cn=auth"
+directory   /var/lib/openldap/openldap-data
+
+index objectClass                   eq
+index uid,uidNumber,gidNumber       eq
+index memberUid                     eq
+index cn                            eq,sub
+index krbPrincipalName              eq,sub
+index entryCSN,entryUUID            eq
+
+# Kerberos keys and the realm container: root (KDC/kadmind) only.
+access to dn.subtree="cn=krbcontainer,{{ identity_base_dn }}"
+    by * none
+access to attrs=userPassword,krbPrincipalKey,krbPwdHistory,krbMKey,krbExtraData
+    by * none
+# Everything else: readable by any Kerberos-authenticated user or host.
+access to *
+    by users read
+    by * none

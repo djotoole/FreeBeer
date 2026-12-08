@@ -1,0 +1,8 @@
+---
+# ansible-playbook playbooks/unenroll.yml --limit web01.example.lan
+- name: Unenroll identity clients
+  hosts: identity_clients
+  roles:
+    - role: identity_client
+      vars:
+        identity_client_state: absent

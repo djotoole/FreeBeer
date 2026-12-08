@@ -1,0 +1,34 @@
+---
+- name: Create groups
+  community.general.ldap_entry:
+    dn: "cn={{ item.name }},{{ _identity_groups_dn }}"
+    objectClass: [posixGroup]
+    attributes:
+      cn: "{{ item.name }}"
+      gidNumber: "{{ item.gid }}"
+  loop: "{{ _identity_present_groups }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: Set group members and description
+  community.general.ldap_attrs:
+    dn: "cn={{ item.name }},{{ _identity_groups_dn }}"
+    state: exact
+    attributes:
+      gidNumber: "{{ item.gid | string }}"
+      description: "{{ [item.description] if item.description is defined else [] }}"
+      memberUid: "{{ _identity_present_users | selectattr('groups', 'defined') | selectattr('groups', 'contains', item.name) | map(attribute='name') | list }}"
+  loop: "{{ _identity_present_groups }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: Create user private groups
+  community.general.ldap_entry:
+    dn: "cn={{ item.name }},{{ _identity_groups_dn }}"
+    objectClass: [posixGroup]
+    attributes:
+      cn: "{{ item.name }}"
+      gidNumber: "{{ item.uid }}"
+  loop: "{{ _identity_present_users }}"
+  loop_control:
+    label: "{{ item.name }}"

@@ -1,0 +1,11 @@
+# {{ ansible_managed }}
+GSSAPIAuthentication yes
+GSSAPICleanupCredentials yes
+AuthorizedKeysCommand /usr/bin/sss_ssh_authorizedkeys
+AuthorizedKeysCommandUser nobody
+{% if ansible_facts.os_family == 'Alpine' %}
+# sshd.krb5 has no PAM: check passwords against the KDC and enforce access here.
+KerberosAuthentication yes
+KerberosOrLocalPasswd yes
+AllowGroups {{ (identity_client_ssh_local_groups + _identity_access_groups) | unique | join(' ') }}
+{% endif %}

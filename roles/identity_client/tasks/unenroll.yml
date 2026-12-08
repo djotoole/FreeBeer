@@ -1,0 +1,32 @@
+---
+- name: Remove identity configuration
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - /etc/sudoers.d/identity
+    - /etc/ssh/sshd_config.d/50-identity.conf
+    - /etc/sssd/sssd.conf
+    - /etc/krb5.keytab
+  notify: restart sshd
+
+- name: Restore Alpine defaults
+  ansible.builtin.file:
+    path: "/etc/pam.d/{{ item }}"
+    state: absent
+  loop: [base-auth, base-account, base-password, base-session]
+  when: ansible_facts.os_family == 'Alpine'
+
+- name: Stop sssd
+  ansible.builtin.service:
+    name: "{{ _identity_sssd_service }}"
+    state: stopped
+    enabled: false
+  failed_when: false
+
+- name: Delete host principal
+  ansible.builtin.command: kadmin.local -q "delprinc -force host/{{ identity_fqdn }}"
+  delegate_to: "{{ identity_primary_server }}"
+  changed_when: true
+  register: _identity_kadmin
+  failed_when: _identity_kadmin.rc != 0 or (_identity_kadmin.stderr is search(identity_kadmin_error_regex) and 'does not exist' not in _identity_kadmin.stderr)
