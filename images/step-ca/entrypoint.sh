@@ -29,4 +29,8 @@ if [ ! -f "$config" ]; then
   log "root fingerprint: $(step certificate fingerprint "$STEPPATH/certs/root_ca.crt")"
 fi
 
+# Lifetimes for the admin provisioner (step-ca's default maximum is 24h).
+step ca provisioner update "$STEP_CA_PROVISIONER" --ca-config "$config" \
+  --x509-max-dur "$STEP_CA_MAX_CERT_DURATION" --x509-default-dur 24h >/dev/null
+
 exec step-ca --password-file "$password_file" "$config"

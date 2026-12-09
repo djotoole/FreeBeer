@@ -17,6 +17,7 @@ step_ca_dns_names:
 step_ca_provisioner: admin
 step_ca_acme: true         # ACME provisioner "acme" (certbot, Caddy, Traefik...)
 step_ca_ssh: false         # SSH user/host certificate keys
+step_ca_max_cert_duration: 2160h   # longest certificate the admin provisioner issues
 
 step_ca_stack: stepca
 step_ca_image: freebeer-step-ca:latest

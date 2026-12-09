@@ -49,6 +49,7 @@ tests/container/run.sh            end-to-end test, server role on a plain host
 tests/image/run.sh                end-to-end test, server as a container
 tests/swarm/run.sh                end-to-end test, Swarm deployment (with step-ca and the UI)
 tests/ui/check.py                 drives freebeer-ui's forms like a browser
+tests/preview/run.sh              local preview of the UI on 127.0.0.1:8080
 ```
 
 ## Quick start
@@ -100,11 +101,23 @@ A small web front end, deployed by `site.yml` as its own Swarm stack
 
 - `alice`: **self-service**. Change your password, manage your SSH keys, see
   your groups.
-- `alice/admin`: **administration**. People (create, edit, groups, SSH keys,
-  reset password, disable, delete, make administrator) and groups (create,
-  members, delete). Administrators are separate `<user>/admin` principals with
-  their own password, as in MIT Kerberos practice; `admin: true` in
-  `directory.yml` creates one, and the UI can grant it to others.
+- `alice/admin`: **administration**:
+  - **People:** create, edit (name, e-mail, phone, title, department, shell,
+    home, primary group, SSH keys, groups; uid at creation), reset password,
+    account expiry, password policy, disable, delete, make administrator.
+  - **Groups:** create, members, delete.
+  - **Policies:** Kerberos password policies (length, character classes,
+    history, maximum age, lockout), enforced by the KDC.
+  - **Directory:** a generic LDAP editor: browse the tree, edit, add and
+    remove attribute values, add entries from LDIF, delete leaf entries.
+  - **Certificates:** issue from step-ca (new key or your CSR; 1 to 90 days)
+    as a `.zip` download, see what was issued here, revoke.
+
+  Administrators are separate `<user>/admin` principals with their own
+  password, as in MIT Kerberos practice; `admin: true` in `directory.yml`
+  creates one, and the UI can grant it to others. Members of `admins` who sign
+  in as themselves get a "Sign in as alice/admin" button; administrators get a
+  "Personal account" link back.
 
 The UI has **no account or privileges of its own**. Signing in gets a ticket
 for you, kept in a private credential cache inside the container (deleted at
@@ -119,7 +132,24 @@ through `kadmin`. So the existing rules decide what is allowed:
 - kadmind and slapd log the real person behind each change.
 
 A compromised UI container therefore holds nothing worth stealing beyond the
-sessions in progress. Passwords that are due for a change (new accounts, resets,
+sessions in progress.
+
+The directory editor is no back door: it writes as you, so slapd's ACLs
+apply. Administrators can change `ou=people` and `ou=groups`; everything else
+is read-only, the Kerberos realm container is invisible, and Kerberos
+attributes on people cannot be written (use the People page, which goes
+through kadmin).
+
+**Certificates.** step-ca cannot check a Kerberos sign-in, so issuing and
+revoking ask for the password of step-ca's `admin` provisioner each time; the
+UI keeps no CA secret. It is written to a private temporary file for the one
+`step` command and deleted. The private key (unless you paste a CSR) exists
+only in the downloaded zip. step-ca cannot list what it issued, so the UI
+records what was issued through it (names, serial, expiry, who; never keys)
+in `/srv/freebeer/ui/state/certificates.json`. Revoking is step-ca's passive
+revocation: the certificate can no longer be renewed, but stays valid until
+it expires for software that does not check, so prefer short lifetimes. The
+admin provisioner allows up to `step_ca_max_cert_duration` (90 days). Passwords that are due for a change (new accounts, resets,
 `+needchange`) are changed on the sign-in page. Sessions end with the ticket
 (10 hours by default) or when the container restarts.
 
@@ -150,6 +180,12 @@ Browsers must trust the FreeBeer root CA (the Certificates page shows how).
 ticket. `kdb5_ldap_util` does not create it, so the server image's bootstrap
 and the `identity_server` role do. Existing realms get it on the next start
 or run.
+
+**Local preview.** `tests/preview/run.sh` starts a throwaway server, step-ca
+and the UI in an isolated network namespace and publishes only the UI, on
+`http://127.0.0.1:8080/` (about 4 minutes). It prints the test sign-ins.
+`tests/preview/run.sh ui` rebuilds and restarts just the UI after code edits;
+`tests/preview/run.sh stop` removes everything.
 
 ## Alpine notes (edge)
 
@@ -345,9 +381,9 @@ repeats the checks, to prove that all state lives in the volumes.
 - DNS record sync (for example to Pi-hole).
 - step-ca: clients do not yet install its root certificate, and the CA has a
   single instance (no HA; back up `/srv/freebeer/ca`).
-- freebeer-ui: access and sudo rules, hosts and certificate issuance are not
-  in the UI yet (rules are still YAML; certificates are shown, not issued).
-  No audit view (the servers' logs have it). One instance, sessions lost on
-  restart.
+- freebeer-ui: access and sudo rules and enrolled hosts are not in the UI
+  yet (rules are still YAML). No audit view (the servers' logs have it). One
+  instance; sessions are lost on restart. Revocation is passive (no CRL or
+  OCSP).
 - Password pass-through (`{SASL}` via saslauthd) for apps that only support
   LDAP simple binds.

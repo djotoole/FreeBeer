@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Certificates{% endblock %}
 {% block body %}
-<h1>Certificate authority</h1>
+<h1>Certificates</h1>
 {% if site.ca_url %}
 <section class="card">
   <dl class="facts">
@@ -10,21 +10,79 @@
     <dt>ACME directory</dt><dd><code>{{ site.ca_url }}/acme/acme/directory</code></dd>
   </dl>
 </section>
+
+{% if is_admin %}
 <div class="grid">
+<section class="card">
+  <h2>Issue a certificate</h2>
+  {% if available %}
+  <form method="post" action="{{ url_for('ca_issue') }}">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>Host name <input name="subject" placeholder="web01.{{ site.domain }}" autocapitalize="none"></label>
+    <label>Other names <input name="sans" placeholder="www.{{ site.domain }}, 192.168.1.21" autocapitalize="none">
+      <small class="muted">Separated by commas or spaces.</small></label>
+    <label>Lifetime
+      <select name="lifetime">{% for v, label in lifetimes.items() %}<option value="{{ v }}" {{ 'selected' if v == '720h' }}>{{ label }}</option>{% endfor %}</select></label>
+    <details><summary>Use your own key (paste a CSR)</summary>
+      <label>Certificate request <textarea name="csr" rows="5" spellcheck="false" placeholder="-----BEGIN CERTIFICATE REQUEST-----"></textarea>
+      <small class="muted">The names come from the request; the host name fields are ignored.</small></label>
+    </details>
+    <label>Password of the <code>{{ provisioner }}</code> provisioner
+      <input name="provisioner_password" type="password" autocomplete="off" required></label>
+    <button class="primary">Issue and download</button>
+    <small class="muted">Downloads a .zip with the certificate, its new private key (unless you sent a CSR) and the root CA. The key is not kept anywhere else.</small>
+  </form>
+  {% else %}
+  <p class="muted">The UI cannot reach a certificate authority (no root certificate configured).</p>
+  {% endif %}
+</section>
 <section class="card">
   <h2>Trust this CA</h2>
   <p class="muted">On any machine with the <code>step</code> CLI:</p>
   <pre>step ca bootstrap --ca-url {{ site.ca_url }} \
   --fingerprint {{ fingerprint or '&lt;root fingerprint&gt;' | safe }} --install</pre>
-</section>
-<section class="card">
-  <h2>Get a certificate</h2>
-  <p class="muted">With the <code>admin</code> provisioner (password from an administrator):</p>
-  <pre>step ca certificate host.{{ site.domain }} host.crt host.key \
-  --provisioner admin</pre>
-  <p class="muted">Or point any ACME client (certbot, Caddy, Traefik) at the ACME directory.</p>
+  <p class="muted">ACME clients (certbot, Caddy, Traefik) can use the ACME directory instead, with no password.</p>
 </section>
 </div>
+
+<h2>Issued here</h2>
+<p class="muted">Certificates issued through this page. step-ca cannot list what was issued elsewhere (ACME, the <code>step</code> CLI).</p>
+<section class="card flush">
+<table>
+  <thead><tr><th>Name</th><th>Expires</th><th>Issued</th><th>Status</th><th></th></tr></thead>
+  <tbody>
+  {% for c in issued %}
+  <tr>
+    <td><code>{{ c.subject }}</code>{% for n in c.names if n != c.subject %}<br><small class="muted">{{ n }}</small>{% endfor %}
+      <br><small class="muted" title="serial">#{{ c.serial[:16] }}…</small></td>
+    <td>{{ c.not_after[:16] | replace('T', ' ') }}</td>
+    <td>{{ c.issued_at[:10] }}<br><small class="muted">{{ c.issued_by }}</small></td>
+    <td>{% if c.revoked %}<span class="badge off">revoked</span><br><small class="muted">{{ c.revoked.reason }}</small>{% elif c.expired %}<span class="badge">expired</span>{% else %}<span class="badge on">valid</span>{% endif %}</td>
+    <td>{% if not c.revoked and not c.expired %}
+      <details><summary>Revoke</summary>
+        <form method="post" action="{{ url_for('ca_revoke') }}">
+          <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="serial" value="{{ c.serial }}">
+          <label>Reason <input name="reason" placeholder="key compromised"></label>
+          <label>Provisioner password <input name="provisioner_password" type="password" autocomplete="off" required></label>
+          <button class="danger">Revoke</button>
+          <small class="muted">It stops working at its next renewal; it stays valid until it expires for anyone who does not check.</small>
+        </form>
+      </details>{% endif %}</td>
+  </tr>
+  {% else %}
+  <tr><td colspan="5" class="muted">Nothing issued here yet.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</section>
+{% else %}
+<section class="card">
+  <h2>Trust this CA</h2>
+  <pre>step ca bootstrap --ca-url {{ site.ca_url }} \
+  --fingerprint {{ fingerprint or '&lt;root fingerprint&gt;' | safe }} --install</pre>
+  <p class="muted">To get a certificate, ask an administrator, or use an ACME client with the ACME directory above.</p>
+</section>
+{% endif %}
 {% else %}
 <section class="card"><p class="muted">No certificate authority is configured.</p></section>
 {% endif %}

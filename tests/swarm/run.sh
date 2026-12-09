@@ -113,6 +113,17 @@ docker exec sw-pi1 cat /srv/freebeer/ui/tls/root_ca.crt > "$work/root_ca.crt"
 docker cp "$work/root_ca.crt" sw-ctl:/tmp/root_ca.crt >/dev/null
 docker cp "$project/tests/ui/check.py" sw-ctl:/tmp/check.py >/dev/null
 docker exec sw-ctl python3 /tmp/check.py https://id.example.lan:8443 /tmp/root_ca.crt
+# the certificate the UI issued (and then revoked): valid chain, renewal refused
+mkdir -p "$work/issued"
+docker cp sw-ctl:/tmp/issued.zip "$work/issued.zip" >/dev/null
+python3 -c 'import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])' "$work/issued.zip" "$work/issued"
+chmod -R a+rX "$work/issued"
+docker run --rm --network container:sw-net -v "$work/issued:/c:ro" --entrypoint sh freebeer-step -c '
+  cp /c/* /tmp/ && cd /tmp
+  step certificate verify web01.example.lan.crt --roots root_ca.crt && echo "ok   ui-issued certificate chains to the FreeBeer root"
+  step certificate inspect web01.example.lan.crt --short | grep -q "www.example.lan" && echo "ok   it carries the extra name"
+  ! step ca renew --force --ca-url https://127.0.0.1:9000 --root root_ca.crt web01.example.lan.crt web01.example.lan.key >/dev/null 2>&1 \
+    && echo "ok   step-ca refuses to renew it after the revoke"'
 docker exec sw-cli sh -c '
   set -e; kdestroy -A 2>/dev/null || true; rm -rf /var/lib/sss/db/* /var/lib/sss/mc/*
   rc-service identity-sssd restart >/dev/null 2>&1; rc-service nscd restart >/dev/null 2>&1; sleep 3

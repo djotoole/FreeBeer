@@ -112,3 +112,35 @@ form button + small { display: block; margin-top: .5rem; }
 /* on the narrow sign-in pages, keep messages above the card, same width */
 main:has(.card.narrow) .flash { max-width: 420px; margin: 2rem auto -1.75rem; }
 pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.hint { margin: 0 0 1.25rem; padding-left: 1.1rem; color: var(--muted); }
+.hint li { margin-bottom: .3rem; }
+.card.note { border-color: var(--accent); background: var(--accent-soft); }
+.card.note p { margin-top: 0; }
+.row { display: grid; grid-template-columns: 1fr 1fr; gap: 0 1rem; }
+@media (max-width: 760px) { .row { grid-template-columns: 1fr; } }
+select { display: block; width: 100%; margin-top: .3rem; padding: .5rem .6rem; font: inherit;
+  color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; }
+details summary { cursor: pointer; color: var(--accent); margin-bottom: .75rem; }
+.inline { display: inline; }
+.inline button { padding: .2rem .6rem; font-size: .85rem; }
+.values { list-style: none; margin: 0; padding: 0; }
+.values li { display: flex; gap: .5rem; align-items: center; margin-bottom: .35rem; }
+.values li code { flex: 1; word-break: break-all; }
+.values li form.edit { flex: 1; display: flex; gap: .4rem; margin: 0; }
+.values li form.edit input { margin: 0; padding: .3rem .5rem; }
+.crumbs { margin: 0 0 1rem; color: var(--muted); font-size: .9rem; }
+.crumbs a + a::before, .crumbs a + span::before { content: " › "; color: var(--muted); }
+.tree { list-style: none; margin: 0; padding: 0; }
+.tree li { padding: .35rem 0; border-bottom: 1px solid var(--line); }
+.tree li:last-child { border-bottom: 0; }
+.attr-table td:first-child { width: 28%; font-weight: 500; }
+.facts.small { font-size: .9rem; margin-bottom: 1rem; }
+button.small { padding: .25rem .6rem; font-size: .85rem; }
+td.actions { white-space: nowrap; }
+td input { margin: 0; padding: .3rem .45rem; width: 5rem; }
+
+/* header: keep each item on one line; wrap whole items when narrow */
+.top { flex-wrap: wrap; row-gap: .4rem; }
+.top nav { flex-wrap: wrap; }
+.top nav a, .who button, .who .badge { white-space: nowrap; }
+@media (max-width: 900px) { .brand small { display: none; } }

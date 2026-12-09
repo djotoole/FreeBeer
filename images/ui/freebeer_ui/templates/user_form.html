@@ -14,11 +14,35 @@
     <label>User name <input name="name" value="{{ form.name or '' }}" pattern="[a-z_][a-z0-9_\-]{0,31}" autocapitalize="none" required autofocus>
       <small class="muted">Lowercase, used to log in. Cannot be changed later.</small></label>
     {% else %}
-    <p class="muted">uid {{ user.uid }} · home <code>{{ user.home }}</code></p>
+    <p class="muted">uid {{ user.uid }} · gid {{ user.gid }} · home <code>{{ user.home }}</code></p>
     {% endif %}
     <label>Full name <input name="full_name" value="{{ form.full_name or (user.full_name if user else '') }}" required></label>
     <label>E-mail <input name="email" type="email" value="{{ form.email or (user.email if user else '') }}"></label>
-    <label>Shell <input name="shell" value="{{ form.shell or (user.shell if user else default_shell) }}" required></label>
+    <div class="row">
+      <label>Phone <input name="phone" type="tel" value="{{ form.phone or (user.phone if user else '') }}"></label>
+      <label>Title <input name="title" value="{{ form.title or (user.title if user else '') }}"></label>
+    </div>
+    <label>Department <input name="department" value="{{ form.department or (user.department if user else '') }}"></label>
+    <details {{ 'open' if form.uid or form.home or form.primary_group }}>
+      <summary>Unix account details</summary>
+      <div class="row">
+        <label>Shell <input name="shell" value="{{ form.shell or (user.shell if user else default_shell) }}" required></label>
+        <label>Home directory <input name="home" value="{{ form.home or (user.home if user else '') }}" placeholder="/home/&lt;user name&gt;"></label>
+      </div>
+      <div class="row">
+        {% if not user %}
+        <label>User id (uid) <input name="uid" inputmode="numeric" value="{{ form.uid or '' }}" placeholder="next free">
+          <small class="muted">Cannot be changed later: files on hosts are owned by it.</small></label>
+        {% else %}
+        <label>User id (uid) <input value="{{ user.uid }}" disabled></label>
+        {% endif %}
+        <label>Primary group
+          <select name="primary_group">
+            <option value="">own group ({{ user.name if user else 'same name' }})</option>
+            {% for g in groups %}<option value="{{ g.name }}" {{ 'selected' if (form.primary_group or (user.primary_group if user else '')) == g.name }}>{{ g.name }} ({{ g.gid }})</option>{% endfor %}
+          </select></label>
+      </div>
+    </details>
     <fieldset><legend>Groups</legend>
       {% for g in groups %}
       <label class="check"><input type="checkbox" name="groups" value="{{ g.name }}" {{ 'checked' if g.name in member_of }}> {{ g.name }} {% if g.description %}<small class="muted">{{ g.description }}</small>{% endif %}</label>
@@ -31,12 +55,41 @@
       <label>Password <input name="password" type="password" autocomplete="new-password" minlength="10"></label>
       <label>Repeat <input name="confirm" type="password" autocomplete="new-password" minlength="10"></label>
     </fieldset>
+    <div class="row">
+      <label>Account expires <input name="expires" type="date" value="{{ form.expires or '' }}"><small class="muted">Empty: never.</small></label>
+      <label>Password policy
+        <select name="policy"><option value="">none</option>
+          {% for p in policies %}<option {{ 'selected' if form.policy == p }}>{{ p }}</option>{% endfor %}
+        </select></label>
+    </div>
     {% endif %}
     <button class="primary">{{ 'Save' if user else 'Create' }}</button>
   </form>
 </section>
 {% if user %}
 <aside>
+  {% if krbinfo %}
+  <section class="card">
+    <h2>Kerberos account</h2>
+    <dl class="facts small">
+      <dt>Password changed</dt><dd>{{ krbinfo.password_changed }}</dd>
+      <dt>Password expires</dt><dd>{{ krbinfo.password_expires }}</dd>
+      <dt>Failed sign-ins</dt><dd>{{ krbinfo.failed_logins }}</dd>
+      {% if 'REQUIRES_PWCHANGE' in krbinfo.attributes %}<dt>Next sign-in</dt><dd>must change password</dd>{% endif %}
+    </dl>
+    <form method="post" action="{{ url_for('user_kerberos', name=user.name) }}">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <label>Account expires
+        <input name="expires" type="date" value="{{ krbinfo.expires_date }}">
+        <small class="muted">Now: {{ krbinfo.expires }}. Empty: never.</small></label>
+      <label>Password policy
+        <select name="policy"><option value="">none</option>
+          {% for p in policies %}<option {{ 'selected' if krbinfo.policy == p }}>{{ p }}</option>{% endfor %}
+        </select></label>
+      <button>Save account settings</button>
+    </form>
+  </section>
+  {% endif %}
   <section class="card">
     <h2>{{ 'Reset password' if user.has_principal else 'Set password' }}</h2>
     <form method="post" action="{{ url_for('user_password', name=user.name) }}">

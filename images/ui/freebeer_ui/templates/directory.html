@@ -1,0 +1,81 @@
+{% extends "base.html" %}
+{% block title %}Directory{% endblock %}
+{% block body %}
+<h1>Directory</h1>
+<p class="crumbs">{% for dn, rdn in crumbs %}{% if loop.last %}<span><code>{{ rdn }}</code></span>{% else %}<a href="{{ url_for('browse', dn=dn) }}"><code>{{ rdn }}</code></a>{% endif %}{% endfor %}</p>
+<div class="grid wide-left">
+<section class="card">
+  <h2><code class="wrap">{{ entry.dn }}</code></h2>
+  <table class="attr-table">
+    <tbody>
+    {% for attr, values in entry.attrs %}
+    <tr><td><code>{{ attr }}</code></td><td>
+      <ul class="values">
+      {% for v in values %}
+        <li>
+          {% if v.binary or attr|lower == 'objectclass' or attr|lower is startingwith('krb') %}
+          <code>{{ v.text }}</code>{% if attr|lower is startingwith('krb') and loop.first %} <small class="muted">managed by kadmin</small>{% endif %}
+          {% else %}
+          <form class="edit" method="post" action="{{ url_for('browse_value') }}">
+            <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="dn" value="{{ entry.dn }}">
+            <input type="hidden" name="attr" value="{{ attr }}"><input type="hidden" name="old" value="{{ v.text }}">
+            <input name="value" value="{{ v.text }}" aria-label="{{ attr }}">
+            <button class="small" name="action" value="replace">Save</button>
+            <button class="small danger" name="action" value="delete" title="Remove this value">✕</button>
+          </form>
+          {% endif %}
+        </li>
+      {% endfor %}
+      </ul>
+    </td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <h3>Add a value</h3>
+  <form method="post" action="{{ url_for('browse_value') }}" class="row">
+    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="dn" value="{{ entry.dn }}">
+    <label>Attribute <input name="attr" required placeholder="telephoneNumber"></label>
+    <label>Value <input name="value" required></label>
+    <button name="action" value="add">Add value</button>
+  </form>
+  <details><summary>Operational attributes ({{ entry.operational | length }})</summary>
+    <table class="attr-table"><tbody>
+    {% for attr, values in entry.operational %}<tr><td><code>{{ attr }}</code></td><td>{% for v in values %}<code class="wrap">{{ v.text }}</code><br>{% endfor %}</td></tr>{% endfor %}
+    </tbody></table>
+  </details>
+</section>
+<aside>
+  <section class="card">
+    <h2>Below this entry</h2>
+    <ul class="tree">
+    {% for c in children %}
+      <li><a href="{{ url_for('browse', dn=c.dn) }}"><code>{{ c.rdn }}</code></a>{% if c.children %} ›{% endif %}
+        <br><small class="muted">{{ c.classes | join(', ') }}</small></li>
+    {% else %}<li class="muted">Nothing (or nothing you may read).</li>{% endfor %}
+    </ul>
+  </section>
+  <section class="card">
+    <h2>Add entries (LDIF)</h2>
+    <form method="post" action="{{ url_for('browse_add') }}">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <textarea name="ldif" rows="7" spellcheck="false" required placeholder="dn: cn=example,{{ entry.dn }}
+objectClass: ...
+cn: example"></textarea>
+      <button>Add</button>
+    </form>
+  </section>
+  {% if not at_base and not children %}
+  <section class="card danger-zone">
+    <h2>Delete entry</h2>
+    <form method="post" action="{{ url_for('browse_delete') }}">
+      <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="dn" value="{{ entry.dn }}">
+      <label class="check"><input type="checkbox" name="confirm" value="1" required> Delete <code>{{ entry.rdn if entry.rdn else entry.dn.split(',')[0] }}</code></label>
+      <button class="danger">Delete</button>
+      <small class="muted">For people, use the People page: it also removes their Kerberos principals.</small>
+    </form>
+  </section>
+  {% endif %}
+  <p class="muted">Edits go straight to LDAP as you. The directory's own rules still apply: Kerberos data cannot be changed here.</p>
+</aside>
+</div>
+{% endblock %}

@@ -8,7 +8,10 @@ import re
 import threading
 
 import ldap
+import ldap.modlist
 import ldap.sasl
+import ldif
+from io import StringIO
 
 URI = os.environ["FREEBEER_LDAP_URI"]
 BASE_DN = os.environ["FREEBEER_BASE_DN"]
@@ -21,6 +24,10 @@ GID_MIN = int(os.environ.get("FREEBEER_GID_MIN", "20001"))
 DISALLOW_ALL_TIX = 0x40
 
 NAME = re.compile(r"^[a-z_][a-z0-9_-]{0,31}$")
+HOME = re.compile(r"^/[A-Za-z0-9_./-]+$")
+PHONE = re.compile(r"^[0-9+() .-]{3,32}$")
+# person fields the forms edit: form name -> (LDAP attribute, checker)
+TEXT_FIELDS = {"phone": "telephoneNumber", "title": "title", "department": "ou"}
 SHELL = re.compile(r"^/[A-Za-z0-9_./-]+$")
 EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 SSH_KEY = re.compile(
@@ -94,9 +101,9 @@ class Directory:
 
     def users(self):
         rows = self._search(PEOPLE, "(objectClass=posixAccount)",
-                            ["uid", "cn", "mail", "uidNumber", "loginShell",
+                            ["uid", "cn", "mail", "uidNumber", "gidNumber", "loginShell",
                              "homeDirectory", "sshPublicKey", "krbTicketFlags",
-                             "krbPrincipalName"])
+                             "krbPrincipalName", "telephoneNumber", "title", "ou"])
         users = []
         for dn, e in rows:
             flags = int(_first(e, "krbTicketFlags", "0") or 0)
@@ -106,6 +113,10 @@ class Directory:
                 "full_name": _first(e, "cn"),
                 "email": _first(e, "mail"),
                 "uid": int(_first(e, "uidNumber", "0")),
+                "gid": int(_first(e, "gidNumber", "0")),
+                "phone": _first(e, "telephoneNumber"),
+                "title": _first(e, "title"),
+                "department": _first(e, "ou"),
                 "shell": _first(e, "loginShell", DEFAULT_SHELL),
                 "home": _first(e, "homeDirectory"),
                 "ssh_keys": _s(e.get("sshPublicKey")),
@@ -153,15 +164,22 @@ class Directory:
     def _next_id(self, used, start):
         return max([i for i in used if i >= start] + [start - 1]) + 1
 
-    def add_user(self, name, full_name, email, shell, ssh_keys):
+    def add_user(self, name, full_name, email, shell, ssh_keys, uid=None,
+                 primary_group="", home="", extra=None):
         _check_name(name)
         if name in self._names_in_use():
             raise DirectoryError(f"The name {name} is already used by a user or group.")
         used = ({u["uid"] for u in self.users()}
                 | {g["gid"] for g in self.groups(include_private=True)})
-        uid = self._next_id({i for i in used if i < GID_MIN}, UID_MIN)
-        if uid >= GID_MIN:
-            raise DirectoryError("No free user ids left below the group id range.")
+        if uid:
+            uid = _check_id(uid)
+            if uid in used:
+                raise DirectoryError(f"The id {uid} is already used.")
+        else:
+            uid = self._next_id({i for i in used if i < GID_MIN}, UID_MIN)
+            if uid >= GID_MIN:
+                raise DirectoryError("No free user ids left below the group id range.")
+        gid = self.group(primary_group)["gid"] if primary_group else uid
         full_name = _check_full_name(full_name or name)
         attrs = {
             "objectClass": [b"inetOrgPerson", b"posixAccount", b"ldapPublicKey"],
@@ -169,10 +187,13 @@ class Directory:
             "cn": [full_name.encode()],
             "sn": [full_name.split()[-1].encode()],
             "uidNumber": [str(uid).encode()],
-            "gidNumber": [str(uid).encode()],
-            "homeDirectory": [f"{HOME_BASE}/{name}".encode()],
+            "gidNumber": [str(gid).encode()],
+            "homeDirectory": [_check_home(home or f"{HOME_BASE}/{name}").encode()],
             "loginShell": [_check_shell(shell).encode()],
         }
+        for attr, value in _text_fields(extra or {}).items():
+            if value:
+                attrs[attr] = [value.encode()]
         if len(full_name.split()) > 1:
             attrs["givenName"] = [full_name.split()[0].encode()]
         if email:
@@ -186,8 +207,10 @@ class Directory:
         self._call(self.conn.add_s, f"uid={name},{PEOPLE}", list(attrs.items()))
         return f"uid={name},{PEOPLE}"
 
-    def update_user(self, name, full_name, email, shell, ssh_keys):
+    def update_user(self, name, full_name, email, shell, ssh_keys, home="",
+                    primary_group=None, extra=None):
         full_name = _check_full_name(full_name or name)
+        user = self.user(name)
         mods = [
             (ldap.MOD_REPLACE, "cn", [full_name.encode()]),
             (ldap.MOD_REPLACE, "sn", [full_name.split()[-1].encode()]),
@@ -195,7 +218,13 @@ class Directory:
              [full_name.split()[0].encode()] if len(full_name.split()) > 1 else None),
             (ldap.MOD_REPLACE, "mail", [_check_email(email).encode()] if email else None),
             (ldap.MOD_REPLACE, "loginShell", [_check_shell(shell).encode()]),
+            (ldap.MOD_REPLACE, "homeDirectory", [_check_home(home or user["home"]).encode()]),
         ]
+        if primary_group is not None:
+            gid = self.group(primary_group)["gid"] if primary_group else user["uid"]
+            mods.append((ldap.MOD_REPLACE, "gidNumber", [str(gid).encode()]))
+        for attr, value in _text_fields(extra or {}).items():
+            mods.append((ldap.MOD_REPLACE, attr, [value.encode()] if value else None))
         self._call(self.conn.modify_s, f"uid={name},{PEOPLE}", mods)
         self.set_ssh_keys(name, ssh_keys)
 
@@ -245,6 +274,115 @@ class Directory:
 
     def delete_group(self, name):
         self._call(self.conn.delete_s, self.group(name)["dn"])
+
+
+class Browser(Directory):
+    """Generic entry editor (administrators). slapd's ACLs still apply."""
+
+    def entry(self, dn):
+        rows = self._call(self.conn.search_s, dn, ldap.SCOPE_BASE, "(objectClass=*)", ["*", "+"])
+        if not rows:
+            raise DirectoryError(f"No entry {dn}.")
+        user_attrs, op_attrs = [], []
+        ops = set(self._call(self.conn.search_s, dn, ldap.SCOPE_BASE, "(objectClass=*)", ["+"])[0][1])
+        for attr in sorted(rows[0][1], key=str.lower):
+            values = [_show(v) for v in rows[0][1][attr]]
+            (op_attrs if attr in ops else user_attrs).append((attr, values))
+        return {"dn": rows[0][0], "attrs": user_attrs, "operational": op_attrs}
+
+    def children(self, dn):
+        try:
+            rows = self._call(self.conn.search_s, dn, ldap.SCOPE_ONELEVEL, "(objectClass=*)",
+                              ["objectClass", "hasSubordinates"])
+        except DirectoryError:
+            return []
+        out = [{"dn": d, "rdn": d.split(",", 1)[0],
+                "classes": [c.decode() for c in e.get("objectClass", [])],
+                "children": _first(e, "hasSubordinates") == "TRUE"} for d, e in rows]
+        return sorted(out, key=lambda c: c["rdn"].lower())
+
+    def add_value(self, dn, attr, value):
+        _check_attr(attr)
+        if not value:
+            raise DirectoryError("Enter a value.")
+        self._call(self.conn.modify_s, dn, [(ldap.MOD_ADD, attr, [value.encode()])])
+
+    def replace_value(self, dn, attr, old, new):
+        _check_attr(attr)
+        if not new:
+            raise DirectoryError("Enter a value.")
+        self._call(self.conn.modify_s, dn, [(ldap.MOD_DELETE, attr, [old.encode()]),
+                                             (ldap.MOD_ADD, attr, [new.encode()])])
+
+    def delete_value(self, dn, attr, value):
+        _check_attr(attr)
+        self._call(self.conn.modify_s, dn, [(ldap.MOD_DELETE, attr, [value.encode()])])
+
+    def delete_entry(self, dn):
+        if self.children(dn):
+            raise DirectoryError("Delete the entries below it first.")
+        self._call(self.conn.delete_s, dn)
+
+    def add_ldif(self, text):
+        parser = ldif.LDIFRecordList(StringIO(text.replace("\r\n", "\n")))
+        try:
+            parser.parse()
+        except Exception as exc:  # the parser raises ValueError and friends
+            raise DirectoryError(f"That is not valid LDIF: {exc}") from exc
+        if not parser.all_records:
+            raise DirectoryError("The LDIF holds no entries.")
+        for dn, attrs in parser.all_records:
+            self._call(self.conn.add_s, dn, ldap.modlist.addModlist(attrs))
+        return [dn for dn, _ in parser.all_records]
+
+
+def _show(value):
+    try:
+        text = value.decode()
+        if text.isprintable():
+            return {"text": text, "binary": False}
+    except UnicodeDecodeError:
+        pass
+    return {"text": f"(binary, {len(value)} bytes)", "binary": True}
+
+
+ATTR = re.compile(r"^[A-Za-z][A-Za-z0-9-]*(;[A-Za-z0-9-]+)*$")
+
+
+def _check_attr(attr):
+    if not ATTR.match(attr or ""):
+        raise DirectoryError("That is not an attribute name.")
+
+
+def _check_id(value):
+    try:
+        number = int(value)
+    except (TypeError, ValueError) as exc:
+        raise DirectoryError("Ids are whole numbers.") from exc
+    if not 1000 <= number < 2**31:
+        raise DirectoryError("Ids must be 1000 or more.")
+    return number
+
+
+def _check_home(path):
+    path = (path or "").strip()
+    if not HOME.match(path):
+        raise DirectoryError("The home directory must be an absolute path.")
+    return path
+
+
+def _text_fields(values):
+    out = {}
+    for field, attr in TEXT_FIELDS.items():
+        if field not in values:
+            continue
+        value = " ".join((values.get(field) or "").split())
+        if len(value) > 128:
+            raise DirectoryError(f"The {field} is too long.")
+        if field == "phone" and value and not PHONE.match(value):
+            raise DirectoryError("That phone number does not look valid.")
+        out[attr] = value
+    return out
 
 
 def _msg(exc):

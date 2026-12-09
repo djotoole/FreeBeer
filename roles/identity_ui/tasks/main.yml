@@ -38,6 +38,7 @@
     - { path: "{{ freebeer_ui_config_dir }}", mode: "0755" }
     - { path: "{{ freebeer_ui_data_dir }}", mode: "0755" }
     - { path: "{{ freebeer_ui_data_dir }}/tls", mode: "0700", owner: "1000" }   # uid "ui"
+    - { path: "{{ freebeer_ui_data_dir }}/state", mode: "0700", owner: "1000" }
   loop_control:
     label: "{{ item.path }}"
 

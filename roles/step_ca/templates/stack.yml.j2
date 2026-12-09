@@ -9,6 +9,7 @@ services:
       STEP_CA_PROVISIONER: "{{ step_ca_provisioner }}"
       STEP_CA_ACME: "{{ '1' if step_ca_acme else '0' }}"
       STEP_CA_SSH: "{{ '1' if step_ca_ssh else '0' }}"
+      STEP_CA_MAX_CERT_DURATION: "{{ step_ca_max_cert_duration }}"
     networks: [hostnet]
     volumes:
       - {type: bind, source: {{ step_ca_data_dir }}, target: /home/step}

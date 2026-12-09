@@ -11,11 +11,11 @@ set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 project=$(cd "$here/../.." && pwd)
 port=${PORT:-8080}
-names="fb-preview-ui fb-preview-in fb-preview-out"
+names="fb-preview-ui fb-preview-ca fb-preview-in fb-preview-out"
 
 stop() {
   docker rm -f -v $names fb-net fb-ctl fb-idm1 fb-cli >/dev/null 2>&1 || true
-  docker volume rm fb-openldap fb-krb5kdc fb-preview-sock >/dev/null 2>&1 || true
+  docker volume rm fb-openldap fb-krb5kdc fb-preview-sock fb-preview-ca fb-preview-state >/dev/null 2>&1 || true
 }
 if [ "${1:-}" = stop ]; then stop; echo "preview removed"; exit 0; fi
 
@@ -27,17 +27,39 @@ else
   KEEP=1 "$project/tests/image/run.sh" | grep -E '^###|^ok|FAIL' | tail -3
 fi
 
+work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
+if [ "${1:-}" != ui ]; then
+  echo "### step-ca (passwords from vault.yml.example)"
+  docker build --network host -q -t freebeer-step-ca "$project/images/step-ca" >/dev/null
+  printf %s change-me-ca-key-password > "$work/ca_pw"
+  printf %s change-me-provisioner-password > "$work/prov_pw"
+  chmod 644 "$work/ca_pw" "$work/prov_pw"
+  docker run -d --name fb-preview-ca --network container:fb-net \
+    -e STEP_CA_NAME="FreeBeer example.lan" -e STEP_CA_DNS=ca.example.lan,localhost,127.0.0.1 \
+    -v fb-preview-ca:/home/step \
+    -v "$work/ca_pw:/run/secrets/step_ca_password:ro" \
+    -v "$work/prov_pw:/run/secrets/step_ca_provisioner_password:ro" freebeer-step-ca >/dev/null
+  i=0; until docker exec fb-preview-ca sh -c 'step ca health --ca-url https://127.0.0.1:9000 --root $STEPPATH/certs/root_ca.crt' >/dev/null 2>&1; do
+    i=$((i + 1)); [ "$i" -lt 30 ] || { echo "FAIL: step-ca not answering"; exit 1; }; sleep 1
+  done
+fi
+
 echo "### freebeer-ui (development mode: plain HTTP inside the namespace)"
 docker build --network host -q -t freebeer-ui "$project/images/ui" >/dev/null
 printf 'FROM alpine:3.24\nRUN apk add --no-cache socat\n' |
   docker build --network host -q -t freebeer-preview-bridge - >/dev/null
-work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
 docker exec fb-idm1 cat /etc/krb5.conf > "$work/krb5.conf"
+docker exec fb-preview-ca cat /home/step/certs/root_ca.crt > "$work/root_ca.crt"
+chmod 644 "$work/root_ca.crt"
+docker volume create fb-preview-state >/dev/null
+docker run --rm -v fb-preview-state:/s alpine:3.24 chown 1000:1000 /s
 docker run -d --name fb-preview-ui --network container:fb-net \
   -v "$work/krb5.conf:/etc/krb5.conf:ro" \
+  -v "$work/root_ca.crt:/var/lib/freebeer-ui/tls/root_ca.crt:ro" \
+  -v fb-preview-state:/var/lib/freebeer-ui/state \
   -e FREEBEER_REALM=EXAMPLE.LAN -e FREEBEER_DOMAIN=example.lan \
   -e FREEBEER_BASE_DN=dc=example,dc=lan -e FREEBEER_LDAP_URI=ldap://idm1.example.lan \
-  -e FREEBEER_KADMIN_SERVER=idm1.example.lan -e FREEBEER_CA_URL=https://ca.example.lan:9000 \
+  -e FREEBEER_KADMIN_SERVER=idm1.example.lan -e FREEBEER_CA_URL=https://127.0.0.1:9000 \
   -e FREEBEER_UI_INSECURE_HTTP=1 -e FREEBEER_UI_BIND=127.0.0.1:8080 \
   freebeer-ui >/dev/null
 
@@ -60,5 +82,6 @@ cat <<MSG
 ### preview ready: http://127.0.0.1:$port/
   administrator  alice/admin   change-me-alice-admin  (you will be asked to change it)
   self-service   alice         Test-Pass-12345
+  CA provisioner admin         change-me-provisioner-password  (Certificates page)
   stop with      tests/preview/run.sh stop
 MSG

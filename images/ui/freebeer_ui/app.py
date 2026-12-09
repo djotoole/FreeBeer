@@ -9,16 +9,18 @@ import hmac
 import os
 import secrets
 
-from flask import (Flask, abort, flash, redirect, render_template, request,
-                   session, url_for)
+from flask import (Flask, Response, abort, flash, redirect, render_template,
+                   request, session, url_for)
 
-from . import directory, krb
-from .directory import Directory, DirectoryError
+from . import certs, directory, krb
+from .certs import CertError
+from .directory import Browser, Directory, DirectoryError
 from .krb import KerberosError, PasswordExpired
 
 app = Flask(__name__)
 # Sessions die with the process, as do the credential caches they point to.
 app.secret_key = secrets.token_bytes(32)
+app.jinja_env.tests["startingwith"] = lambda value, prefix: str(value).startswith(prefix)
 app.config.update(
     SESSION_COOKIE_NAME="freebeer",
     SESSION_COOKIE_HTTPONLY=True,
@@ -104,10 +106,14 @@ def errors(view):
     def inner(*args, **kwargs):
         try:
             return view(*args, **kwargs)
-        except (DirectoryError, KerberosError) as exc:
+        except (DirectoryError, KerberosError, CertError) as exc:
             flash(str(exc), "error")
             return redirect(request.referrer or url_for("index"))
     return inner
+
+
+def person_extra(form):
+    return {f: form.get(f, "") for f in directory.TEXT_FIELDS}
 
 
 # ---- sign in ----------------------------------------------------------------
@@ -127,7 +133,9 @@ def index():
 @app.route("/login", methods=["GET", "POST"])
 def login():
     if request.method == "GET":
-        return render_template("login.html")
+        wanted = request.args.get("principal", "")
+        return render_template("login.html",
+                               principal=wanted if krb.PRINCIPAL.match(wanted) else "")
     principal = request.form.get("principal", "").strip().lower()
     password = request.form.get("password", "")
     krb.sweep_ccaches()
@@ -164,6 +172,16 @@ def login_expired():
     return render_template("expired.html", principal=principal)
 
 
+@app.post("/switch")
+def switch():
+    """Sign out and offer the sign-in page for the other principal of this person."""
+    me = session.get("principal", "")
+    other = me.split("/")[0] if me.endswith("/admin") else f"{me}/admin"
+    end_session()
+    flash(f"Sign in as {other}." if me else "Please sign in.", "info")
+    return redirect(url_for("login", principal=other if me else None))
+
+
 @app.post("/logout")
 def logout():
     end_session()
@@ -183,6 +201,7 @@ def account():
         with ldap() as d:
             user = d.user(principal)
             user["groups"] = d.groups_of(principal)
+            user["in_admins"] = "admins" in user["groups"]
     return render_template("account.html", user=user)
 
 
@@ -240,18 +259,34 @@ def user_new():
                 krb.check_new_password(password, form.get("confirm", ""))
             with ldap() as d:
                 dn = d.add_user(name, form.get("full_name"), form.get("email", ""),
-                                form.get("shell"), form.get("ssh_keys"))
+                                form.get("shell"), form.get("ssh_keys"),
+                                uid=form.get("uid") or None,
+                                primary_group=form.get("primary_group", ""),
+                                home=form.get("home", ""), extra=person_extra(form))
                 d.set_memberships(name, form.getlist("groups"))
             krb.add_principal(session["cc"], name, password or None, dn=dn)
+            if form.get("expires"):
+                krb.set_expiry(session["cc"], name, form["expires"])
+            if form.get("policy"):
+                krb.set_policy(session["cc"], name, form["policy"])
         except (DirectoryError, KerberosError) as exc:
             flash(str(exc), "error")
             return render_template("user_form.html", user=None, form=form, groups=groups,
-                                   member_of=form.getlist("groups")), 400
+                                   member_of=form.getlist("groups"), krbinfo=None,
+                                   policies=_policy_names()), 400
         flash(f"Created {name}." + ("" if password else
               " Set a password before they can sign in."), "ok")
         return redirect(url_for("user_edit", name=name))
     return render_template("user_form.html", user=None, form={}, groups=groups,
-                           member_of=[], default_shell=directory.DEFAULT_SHELL)
+                           member_of=[], default_shell=directory.DEFAULT_SHELL,
+                           krbinfo=None, policies=_policy_names())
+
+
+def _policy_names():
+    try:
+        return [p["name"] for p in krb.policies(session["cc"])]
+    except KerberosError:
+        return []
 
 
 @app.route("/users/<name>", methods=["GET", "POST"])
@@ -264,14 +299,27 @@ def user_edit(name):
         if request.method == "POST":
             form = request.form
             d.update_user(name, form.get("full_name"), form.get("email", ""),
-                          form.get("shell"), form.get("ssh_keys"))
+                          form.get("shell"), form.get("ssh_keys"), home=form.get("home", ""),
+                          primary_group=form.get("primary_group"), extra=person_extra(form))
             d.set_memberships(name, form.getlist("groups"))
             flash(f"Saved {name}.", "ok")
             return redirect(url_for("user_edit", name=name))
     user["admin"] = bool(krb.principals(session["cc"], f"{name}/admin"))
     member_of = [g["name"] for g in groups if name in g["members"]]
+    user["primary_group"] = next((g["name"] for g in groups if g["gid"] == user["gid"]), "")
+    krbinfo = krb.principal_info(session["cc"], name) if user["has_principal"] else None
     return render_template("user_form.html", user=user, form={}, groups=groups,
-                           member_of=member_of)
+                           member_of=member_of, krbinfo=krbinfo, policies=_policy_names())
+
+
+@app.post("/users/<name>/kerberos")
+@signed_in(admin=True)
+@errors
+def user_kerberos(name):
+    krb.set_expiry(session["cc"], name, request.form.get("expires", "").strip())
+    krb.set_policy(session["cc"], name, request.form.get("policy", ""))
+    flash(f"Saved account settings for {name}.", "ok")
+    return redirect(url_for("user_edit", name=name))
 
 
 def _not_myself(name):
@@ -401,7 +449,119 @@ def group_delete(name):
     return redirect(url_for("groups"))
 
 
+# ---- password policies (admins) ----------------------------------------------
+
+@app.route("/policies", methods=["GET", "POST"])
+@signed_in(admin=True)
+@errors
+def policies():
+    if request.method == "POST":
+        f = request.form
+        new = f.get("new") == "1"
+        krb.save_policy(session["cc"], f.get("name", "").strip(), f.get("minlength"),
+                        f.get("minclasses"), f.get("history"), f.get("maxlife_days"),
+                        f.get("maxfailure"), new)
+        flash(f"{'Created' if new else 'Saved'} policy {f.get('name')}.", "ok")
+        return redirect(url_for("policies"))
+    return render_template("policies.html", policies=krb.policies(session["cc"]))
+
+
+@app.post("/policies/<name>/delete")
+@signed_in(admin=True)
+@errors
+def policy_delete(name):
+    krb.delete_policy(session["cc"], name)
+    flash(f"Deleted policy {name}.", "ok")
+    return redirect(url_for("policies"))
+
+
+# ---- directory editor (admins) ------------------------------------------------
+
+def _dn():
+    return request.values.get("dn") or directory.BASE_DN
+
+
+@app.get("/directory")
+@signed_in(admin=True)
+@errors
+def browse():
+    dn = _dn()
+    with Browser(session["cc"]) as b:
+        entry = b.entry(dn)
+        children = b.children(dn)
+    parts = dn.split(",")
+    base_len = len(directory.BASE_DN.split(","))
+    crumbs = [(",".join(parts[i:]), parts[i]) for i in range(len(parts) - base_len, -1, -1)]
+    return render_template("directory.html", entry=entry, children=children, crumbs=crumbs,
+                           at_base=dn.lower() == directory.BASE_DN.lower())
+
+
+@app.post("/directory/value")
+@signed_in(admin=True)
+@errors
+def browse_value():
+    f, dn = request.form, _dn()
+    with Browser(session["cc"]) as b:
+        action = f.get("action")
+        if action == "add":
+            b.add_value(dn, f.get("attr", "").strip(), f.get("value", ""))
+        elif action == "replace":
+            b.replace_value(dn, f.get("attr", ""), f.get("old", ""), f.get("value", ""))
+        elif action == "delete":
+            b.delete_value(dn, f.get("attr", ""), f.get("old", ""))
+        else:
+            abort(400)
+    flash(f"Updated {f.get('attr')}.", "ok")
+    return redirect(url_for("browse", dn=dn))
+
+
+@app.post("/directory/delete")
+@signed_in(admin=True)
+@errors
+def browse_delete():
+    dn = _dn()
+    if request.form.get("confirm") != "1":
+        raise DirectoryError("Tick the box to confirm.")
+    with Browser(session["cc"]) as b:
+        b.delete_entry(dn)
+    flash(f"Deleted {dn}.", "ok")
+    return redirect(url_for("browse", dn=dn.split(",", 1)[1]))
+
+
+@app.post("/directory/add")
+@signed_in(admin=True)
+@errors
+def browse_add():
+    with Browser(session["cc"]) as b:
+        added = b.add_ldif(request.form.get("ldif", ""))
+    flash("Added " + ", ".join(added) + ".", "ok")
+    return redirect(url_for("browse", dn=added[0]))
+
+
 # ---- certificate authority --------------------------------------------------
+
+@app.post("/ca/issue")
+@signed_in(admin=True)
+@errors
+def ca_issue():
+    f = request.form
+    data, filename = certs.issue(f.get("subject", ""), f.get("sans", ""), f.get("lifetime", ""),
+                                 f.get("provisioner_password", ""), f.get("csr", ""),
+                                 session["principal"])
+    return Response(data, mimetype="application/zip",
+                    headers={"Content-Disposition": f'attachment; filename="{filename}"'})
+
+
+@app.post("/ca/revoke")
+@signed_in(admin=True)
+@errors
+def ca_revoke():
+    f = request.form
+    certs.revoke(f.get("serial", ""), f.get("provisioner_password", ""), f.get("reason", ""),
+                 session["principal"])
+    flash(f"Revoked certificate {f.get('serial', '')[:12]}...; it can no longer be renewed.", "ok")
+    return redirect(url_for("ca"))
+
 
 @app.get("/ca")
 @signed_in()
@@ -410,7 +570,9 @@ def ca():
     if SITE["ca_root"] and os.path.exists(SITE["ca_root"]):
         p = krb._run(["step", "certificate", "fingerprint", SITE["ca_root"]])
         fingerprint = p.stdout.strip()
-    return render_template("ca.html", fingerprint=fingerprint)
+    return render_template("ca.html", fingerprint=fingerprint, available=certs.available(),
+                           issued=certs.issued() if is_admin() else [],
+                           lifetimes=certs.LIFETIMES, provisioner=certs.PROVISIONER)
 
 
 @app.errorhandler(403)

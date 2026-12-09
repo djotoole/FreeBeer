@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block title %}Password policies{% endblock %}
+{% block body %}
+<h1>Password policies</h1>
+<p class="muted">Kerberos enforces these when passwords change. Assign a policy on a person's page.</p>
+<section class="card flush">
+<table>
+  <thead><tr><th>Policy</th><th>Min length</th><th>Character classes</th><th>History</th><th>Max life (days)</th><th>Lockout after</th><th></th></tr></thead>
+  <tbody>
+  {% for p in policies %}
+  <tr>
+    <td><code>{{ p.name }}</code>
+      <form method="post" id="pol-{{ p.name }}"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="name" value="{{ p.name }}"></form></td>
+    <td><input form="pol-{{ p.name }}" name="minlength" inputmode="numeric" value="{{ p.minlength }}" size="3"></td>
+    <td><input form="pol-{{ p.name }}" name="minclasses" inputmode="numeric" value="{{ p.minclasses }}" size="3"></td>
+    <td><input form="pol-{{ p.name }}" name="history" inputmode="numeric" value="{{ p.history }}" size="3"></td>
+    <td><input form="pol-{{ p.name }}" name="maxlife_days" inputmode="numeric" value="{{ p.maxlife.split(' ')[0] }}" size="4"></td>
+    <td><input form="pol-{{ p.name }}" name="maxfailure" inputmode="numeric" value="{{ p.maxfailure }}" size="3"></td>
+    <td class="actions">
+      <button form="pol-{{ p.name }}">Save</button>
+      <form class="inline" method="post" action="{{ url_for('policy_delete', name=p.name) }}"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="danger">Delete</button></form>
+    </td>
+  </tr>
+  {% else %}
+  <tr><td colspan="7" class="muted">No policies yet: passwords only need {{ 10 }}+ characters in this UI.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</section>
+<section class="card">
+  <h2>New policy</h2>
+  <form method="post">
+    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="new" value="1">
+    <div class="row">
+      <label>Name <input name="name" pattern="[a-z0-9_\-]{1,32}" required placeholder="default"></label>
+      <label>Minimum length <input name="minlength" inputmode="numeric" value="12"></label>
+    </div>
+    <div class="row">
+      <label>Character classes (1-5) <input name="minclasses" inputmode="numeric" value="2">
+        <small class="muted">Lowercase, uppercase, digits, punctuation, other.</small></label>
+      <label>Passwords remembered <input name="history" inputmode="numeric" value="3"></label>
+    </div>
+    <div class="row">
+      <label>Maximum life in days <input name="maxlife_days" inputmode="numeric" value="0"><small class="muted">0: never expires.</small></label>
+      <label>Lock out after failed sign-ins <input name="maxfailure" inputmode="numeric" value="0"><small class="muted">0: never.</small></label>
+    </div>
+    <button class="primary">Create policy</button>
+  </form>
+</section>
+{% endblock %}

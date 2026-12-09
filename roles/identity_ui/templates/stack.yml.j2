@@ -14,6 +14,7 @@ services:
       FREEBEER_KADMIN_SERVER: "{{ primary }}"
       FREEBEER_UI_BIND: "0.0.0.0:{{ freebeer_ui_port }}"
       FREEBEER_CA_URL: "{{ freebeer_ui_ca_url }}"
+      FREEBEER_CA_PROVISIONER: "{{ step_ca_provisioner | default('admin') }}"
       FREEBEER_UID_MIN: "{{ freebeer_ui_uid_min }}"
       FREEBEER_GID_MIN: "{{ freebeer_ui_gid_min }}"
       FREEBEER_HOME_BASE: "{{ freebeer_ui_home_base }}"
@@ -22,6 +23,7 @@ services:
     volumes:
       - {type: bind, source: {{ freebeer_ui_config_dir }}/krb5.conf, target: /etc/krb5.conf, read_only: true}
       - {type: bind, source: {{ freebeer_ui_data_dir }}/tls, target: /var/lib/freebeer-ui/tls}
+      - {type: bind, source: {{ freebeer_ui_data_dir }}/state, target: /var/lib/freebeer-ui/state}
 {% if freebeer_ui_static_hosts %}
     extra_hosts:
 {% for h in identity_server_hosts %}

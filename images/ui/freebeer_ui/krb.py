@@ -179,3 +179,96 @@ def set_enabled(ccache, principal, enabled):
 
 def delete_principal(ccache, principal):
     kadmin(ccache, f"delprinc -force {principal}@{REALM}")
+
+
+# ---- principal details and policies ------------------------------------------
+
+DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+POLICY_NAME = re.compile(r"^[a-z0-9_-]{1,32}$")
+
+
+def _fields(lines):
+    out = {}
+    for line in lines:
+        if ":" in line:
+            key, value = line.split(":", 1)
+            out[key.strip()] = value.strip()
+    return out
+
+
+def principal_info(ccache, principal):
+    f = _fields(kadmin(ccache, f"getprinc {principal}@{REALM}"))
+    policy = f.get("Policy", "[none]")
+    return {
+        "expires": f.get("Expiration date", "[never]"),
+        "expires_date": _iso_date(f.get("Expiration date", "")),
+        "password_changed": f.get("Last password change", "[never]"),
+        "password_expires": f.get("Password expiration date", "[never]"),
+        "policy": "" if policy.startswith("[") else policy,
+        "attributes": f.get("Attributes", ""),
+        "failed_logins": f.get("Failed password attempts", "0"),
+    }
+
+
+def _iso_date(text):
+    """kadmin prints dates like "Fri Jan 01 00:00:00 UTC 2027"."""
+    import datetime
+    try:
+        return datetime.datetime.strptime(text, "%a %b %d %H:%M:%S %Z %Y").strftime("%Y-%m-%d")
+    except ValueError:
+        return ""
+
+
+def set_expiry(ccache, principal, date):
+    """date: YYYY-MM-DD, or empty for never."""
+    if date and not DATE.match(date):
+        raise KerberosError("Dates are YYYY-MM-DD.")
+    kadmin(ccache, f'modprinc -expire "{date or "never"}" {principal}@{REALM}')
+
+
+def set_policy(ccache, principal, policy):
+    if policy:
+        if not POLICY_NAME.match(policy):
+            raise KerberosError("Unknown policy.")
+        kadmin(ccache, f"modprinc -policy {policy} {principal}@{REALM}")
+    else:
+        kadmin(ccache, f"modprinc -clearpolicy {principal}@{REALM}")
+
+
+def policies(ccache):
+    names = [line.strip() for line in kadmin(ccache, "listpols") if POLICY_NAME.match(line.strip())]
+    result = []
+    for name in sorted(names):
+        f = _fields(kadmin(ccache, f"getpol {name}"))
+        result.append({
+            "name": name,
+            "minlength": f.get("Minimum password length", "1"),
+            "minclasses": f.get("Minimum number of password character classes", "1"),
+            "history": f.get("Number of old keys kept", "1"),
+            "maxlife": f.get("Maximum password life", "0 days 00:00:00"),
+            "maxfailure": f.get("Maximum password failures before lockout", "0"),
+        })
+    return result
+
+
+def save_policy(ccache, name, minlength, minclasses, history, maxlife_days, maxfailure, new):
+    if not POLICY_NAME.match(name or ""):
+        raise KerberosError("Policy names are 1-32 lowercase letters, digits, '-' or '_'.")
+    try:
+        values = [int(v) for v in (minlength, minclasses, history, maxlife_days, maxfailure)]
+    except ValueError as exc:
+        raise KerberosError("Policy settings must be whole numbers.") from exc
+    minlength, minclasses, history, maxlife_days, maxfailure = values
+    if not (1 <= minlength <= 256 and 1 <= minclasses <= 5 and 1 <= history <= 30
+            and 0 <= maxlife_days <= 3650 and 0 <= maxfailure <= 100):
+        raise KerberosError("Policy settings are out of range.")
+    maxlife = f'"{maxlife_days} days"' if maxlife_days else "0"
+    opts = (f"-minlength {minlength} -minclasses {minclasses} -history {history} "
+            f"-maxlife {maxlife} -maxfailure {maxfailure}")
+    kadmin(ccache, f"{'addpol' if new else 'modpol'} {opts} {name}")
+
+
+def delete_policy(ccache, name):
+    if not POLICY_NAME.match(name or ""):
+        raise KerberosError("Unknown policy.")
+    kadmin(ccache, f"delpol -force {name}")

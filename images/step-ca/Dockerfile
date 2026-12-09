@@ -11,6 +11,8 @@
 #   STEP_CA_PROVISIONER  name of the JWK admin provisioner, default "admin"
 #   STEP_CA_ACME       1 = add an ACME provisioner named "acme" (default 1)
 #   STEP_CA_SSH        1 = also create SSH user and host CA keys (default 0)
+#   STEP_CA_MAX_CERT_DURATION  longest X.509 lifetime for the admin provisioner
+#                      (default 2160h = 90 days; applied at every start)
 # Secrets (files):
 #   /run/secrets/step_ca_password              decrypts the CA keys (every start)
 #   /run/secrets/step_ca_provisioner_password  protects the admin provisioner key
@@ -28,7 +30,8 @@ ENV STEPPATH=/home/step \
     STEP_CA_PORT=9000 \
     STEP_CA_PROVISIONER=admin \
     STEP_CA_ACME=1 \
-    STEP_CA_SSH=0
+    STEP_CA_SSH=0 \
+    STEP_CA_MAX_CERT_DURATION=2160h
 WORKDIR /home/step
 USER step
 VOLUME ["/home/step"]
