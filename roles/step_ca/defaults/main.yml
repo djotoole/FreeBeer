@@ -1,0 +1,28 @@
+---
+# step-ca runs as its own stack ("stepca"), separate from FreeBeer, pinned to
+# step_ca_node (label freebeer.ca, set by swarm_cluster) with host networking.
+step_ca_enabled: false
+step_ca_node: "{{ groups['swarm_nodes'] | first }}"
+swarm_primary_manager: "{{ groups['swarm_nodes'] | first }}"
+
+step_ca_fqdn: "ca.{{ identity_domain }}"
+step_ca_name: "FreeBeer {{ identity_domain }}"
+step_ca_port: 9000
+# Names and addresses in the CA's own TLS certificate. Only used when the CA
+# is first created: changing them later does not re-create it.
+step_ca_dns_names:
+  - "{{ step_ca_fqdn }}"
+  - localhost
+  - 127.0.0.1
+step_ca_provisioner: admin
+step_ca_acme: true         # ACME provisioner "acme" (certbot, Caddy, Traefik...)
+step_ca_ssh: false         # SSH user/host certificate keys
+
+step_ca_stack: stepca
+step_ca_image: freebeer-step-ca:latest
+step_ca_image_build: true  # build on the node; false = pull step_ca_image
+step_ca_build_dir: /var/lib/freebeer/build/step-ca
+step_ca_config_dir: /etc/freebeer
+step_ca_data_dir: /srv/freebeer/ca
+step_ca_wait_retries: 60
+step_ca_wait_delay: 5

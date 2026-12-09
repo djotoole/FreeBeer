@@ -7,4 +7,5 @@ galaxy_info:
   platforms:
     - name: Alpine
       versions: [all]
-dependencies: []
+dependencies:
+  - role: identity_defaults

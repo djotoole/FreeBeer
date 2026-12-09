@@ -1,0 +1,11 @@
+---
+# Imported first by the playbooks that manage FreeBeer servers: points each
+# Swarm-hosted server at its running container. No-op for plain hosts.
+- name: Locate FreeBeer containers on the swarm
+  hosts: freebeer_containers
+  gather_facts: false
+  tasks:
+    - name: Locate
+      ansible.builtin.include_role:
+        name: identity_swarm
+        tasks_from: locate

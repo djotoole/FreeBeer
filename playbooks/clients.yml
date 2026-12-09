@@ -1,4 +1,6 @@
 ---
+- import_playbook: locate.yml
+
 - name: Enroll identity clients (sssd, Kerberos, sudo, sshd)
   hosts: identity_clients
   roles:

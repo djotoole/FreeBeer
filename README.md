@@ -20,20 +20,31 @@ keytab (SASL GSSAPI).
 ## Layout
 
 ```
-site.yml                          server → directory data → clients
+site.yml                          swarm → servers → directory data → clients
 playbooks/
-  server.yml  directory.yml  clients.yml  unenroll.yml
+  swarm.yml  server.yml  directory.yml  clients.yml  unenroll.yml  locate.yml
 inventory/
-  hosts.yml                       servers and clients; inventory groups = hostgroups
+  swarm.yml                       default: Swarm nodes, FreeBeer services, clients
+  plain.yml                       alternative: servers as plain Alpine hosts
+  group_vars/freebeer_containers.yml  how Ansible reaches Swarm-hosted servers
   group_vars/all/identity.yml     realm, domain, Alpine repository settings
   group_vars/all/directory.yml    users, groups, access rules, sudo rules
   group_vars/all/vault.yml.example
 roles/
+  identity_defaults/              shared defaults (no tasks)
+  swarm_cluster/                  Docker + Swarm on Alpine nodes, node labels
+  identity_swarm/                 freebeer-server stack: image, configs, secret, deploy
+  step_ca/                        step-ca stack: certificate authority on one node
   identity_common/                krb5.conf, Alpine edge repositories, /etc/hosts
   identity_server/                slapd + schemas, KDC/kadmind on the LDAP backend
   identity_data/                  YAML → LDAP entries + Kerberos principals
   identity_client/                keytab, sssd, NSS, PAM, sudo, sshd
-tests/container/run.sh            end-to-end test in Alpine edge containers
+images/server/                    freebeer-server container image (s6-overlay)
+images/step-ca/                   freebeer-step-ca: step-ca, initialises itself
+images/step-cli/                  freebeer-step: Smallstep CLI (`step`) tool image
+tests/container/run.sh            end-to-end test, server role on a plain host
+tests/image/run.sh                end-to-end test, server as a container
+tests/swarm/run.sh                end-to-end test, Swarm deployment
 ```
 
 ## Quick start
@@ -43,9 +54,13 @@ ansible-galaxy collection install -r requirements.yml
 cp inventory/group_vars/all/vault.yml.example inventory/group_vars/all/vault.yml
 $EDITOR inventory/group_vars/all/vault.yml     # master password, initial passwords
 ansible-vault encrypt inventory/group_vars/all/vault.yml
-$EDITOR inventory/hosts.yml inventory/group_vars/all/*.yml
+$EDITOR inventory/swarm.yml inventory/group_vars/all/*.yml
 ansible-playbook site.yml --ask-vault-pass
 ```
+
+`site.yml` works with either inventory: `inventory/swarm.yml` (the default in
+`ansible.cfg`) or `-i inventory/plain.yml`. Plays with no matching hosts are
+skipped.
 
 Day to day, edit `directory.yml` and run `ansible-playbook playbooks/directory.yml`.
 Changes to access or sudo rules also need `playbooks/clients.yml`, because the
@@ -88,22 +103,174 @@ the servers and clients need A records, for example from Pi-hole, or set
 Debian, Ubuntu and RHEL-family clients are supported by `identity_client`, but
 only the Alpine path has been tested.
 
+## Server container image
+
+`images/server/` builds `freebeer-server`: slapd, krb5kdc and kadmind in one
+Alpine edge container, supervised by s6-overlay. They share the ldapi socket,
+so the passwordless SASL EXTERNAL setup is the same as on a plain host.
+
+```sh
+docker build -f images/server/Dockerfile -t freebeer-server .
+# for the Pi 4, from another machine:
+docker buildx build -f images/server/Dockerfile --platform linux/arm64 -t <registry>/freebeer-server --push .
+```
+
+| Input | Where |
+|---|---|
+| `slapd.conf`, `krb5.conf`, `kdc.conf` | Mounted at `/etc/openldap/slapd.conf`, `/etc/krb5.conf`, `/etc/krb5kdc/kdc.conf`, rendered from the role templates. Set `identity_kdc_logging` to `{kdc: STDERR, admin_server: STDERR, default: STDERR}` so the KDC logs to the container output |
+| `FREEBEER_DOMAIN`, `FREEBEER_FQDN` | Required. `FREEBEER_REALM` and `FREEBEER_BASE_DN` are derived unless set |
+| `FREEBEER_KADMIND` | `1` (default) on the primary server, `0` elsewhere |
+| `/run/secrets/freebeer_master_password` | Needed only on first start, to create the realm. The stash file in the volume is used after that |
+| Volumes `/var/lib/openldap`, `/var/lib/krb5kdc` | Directory database, slapd keytab, master key stash |
+
+On first start the container creates the base entries, the Kerberos realm and
+`ldap/<FREEBEER_FQDN>` with its keytab. On later starts it skips all of that.
+If the bootstrap fails, the container stops.
+
+Ansible manages a running container with the `community.docker.docker`
+connection: point the server's inventory entry at it with
+`ansible_connection: community.docker.docker`, `ansible_host: <container>` and
+`ansible_become: false`. `playbooks/directory.yml` and `playbooks/clients.yml`
+then work unchanged. Set `identity_ip` to the server's address for
+`/etc/hosts`.
+
+## Smallstep CLI image
+
+`images/step-cli/` builds `freebeer-step`, the Smallstep CLI in its own
+container, kept apart from the server image. It is Alpine 3.24 with the
+packaged `step-cli` (`--build-arg ALPINE_VERSION=edge` for the newest
+release), runs as the unprivileged user `step` (uid 1000), and keeps its
+state (`$STEPPATH`: CA roots, config) in a volume at `/home/step`.
+
+```sh
+docker build -t freebeer-step images/step-cli
+docker run --rm -it -v freebeer-step:/home/step freebeer-step version
+# work on files in the current directory:
+docker run --rm -it -v freebeer-step:/home/step -v "$PWD:/work" -w /work \
+  freebeer-step certificate inspect cert.pem
+```
+
+It is a tool image, not deployed by the Swarm roles: use it as the client of
+the step-ca service below.
+
+## Running on Docker Swarm: one Pi now, more later
+
+`playbooks/swarm.yml` (part of `site.yml`) runs three roles:
+
+- **`swarm_cluster`** on the `swarm_nodes` group (Alpine):
+  - installs Docker, the Docker Python libraries and chrony;
+  - limits Docker logs, to spare SD cards and SSDs;
+  - enables the Pi's memory cgroup in `cmdline.txt` (reboots only if `swarm_reboot: true`);
+  - creates the swarm on the first node and joins the others (workers by
+    default; set `swarm_role: manager`);
+  - labels each node `freebeer.<service>=true` for the FreeBeer services pinned to it.
+- **`identity_swarm`** on the `freebeer_containers` group, where each inventory
+  host is one FreeBeer server, pinned to the node in `freebeer_node`:
+  - builds `freebeer-server` on that node (native arm64 on a Pi, no registry
+    needed; set `freebeer_image_build: false` to pull `freebeer_image` instead);
+  - renders `slapd.conf`, `kdc.conf` and `krb5.conf` from the shared templates
+    into `/etc/freebeer/<service>/`;
+  - stores the master password as the Swarm secret `freebeer_master_password`;
+  - deploys the `freebeer` stack: one service per server, host networking,
+    data in `/srv/freebeer/<service>/`;
+  - restarts a service when its configs or image change, but never during
+    its first start;
+  - waits until the container is healthy.
+- **`step_ca`** on the node named by `step_ca_node`, when `step_ca_enabled`
+  (both set on `swarm_nodes` in `inventory/swarm.yml`); see below.
+
+The other playbooks first run `playbooks/locate.yml`. It points each
+Swarm-hosted server at its running container, so `directory.yml`,
+`clients.yml` and `unenroll.yml` run inside it with `docker exec`.
+**The controller needs the `docker` CLI**: it reaches the node's Docker
+daemon over SSH (`docker --host ssh://<node>`), with the same user and key
+Ansible uses. That user must be root or in the `docker` group.
+
+Growing from one Pi:
+
+1. **One Pi.** One manager, one service `idm1` (which also runs kadmind).
+   There is no redundancy yet: sssd's cached credentials let logins continue
+   through short outages, and backups matter.
+2. **Second Pi.** Add it to `swarm_nodes`; it joins as a **worker**. Two
+   managers are less fault-tolerant than one, because losing either one stops
+   the swarm, so the role refuses exactly two managers. A second FreeBeer
+   server (`idm2`, pinned to it) needs LDAP replication first (to do).
+3. **Third Pi.** Set `swarm_role: manager` on nodes 2 and 3. The swarm then
+   survives losing any one node.
+
+### Certificate authority (step-ca)
+
+step-ca runs as its own stack, `stepca`, separate from `freebeer`, so either
+can be redeployed alone. It is one service, `stepca_ca`, pinned to
+`step_ca_node` (node label `freebeer.ca`), with host networking on port 9000
+(`step_ca_port`).
+
+- **Image.** `freebeer-step-ca` (`images/step-ca/`) is Alpine with
+  `step-certificates` and `step-cli`, built on the node like the server image
+  (`step_ca_image_build`). It runs as uid 1000; its state is in
+  `/srv/freebeer/ca` on the node.
+- **First start.** The container runs `step ca init`: a root and an
+  intermediate CA named `step_ca_name`, a JWK provisioner `admin`, and an
+  ACME provisioner `acme` (`step_ca_acme`). SSH certificate keys are off
+  (`step_ca_ssh`). The CA's own certificate covers `step_ca_dns_names`
+  (`ca.<domain>`, `localhost`, `127.0.0.1`). These settings only apply when
+  the CA is created; later changes do not re-create it.
+- **Secrets** (vault → Swarm secrets): `step_ca_password` decrypts the CA
+  keys at every start; `step_ca_provisioner_password` protects the `admin`
+  provisioner.
+- The play ends by printing the CA URL, the root fingerprint and the
+  `step ca bootstrap` command that trusts it.
+
+`ca.<domain>` must resolve to the node (DNS, or an `/etc/hosts` entry). From
+any machine with `step` (or the `freebeer-step` image):
+
+```sh
+step ca bootstrap --ca-url https://ca.example.lan:9000 --fingerprint <root fingerprint>
+step ca certificate idm1.example.lan idm1.crt idm1.key --provisioner admin
+```
+
+ACME clients (certbot, Caddy, Traefik, acme.sh) use the directory
+`https://ca.example.lan:9000/acme/acme/directory`, and must trust the root
+(`/srv/freebeer/ca/certs/root_ca.crt` on the node).
+
+Back up `/srv/freebeer/ca`: it holds the CA keys (encrypted with
+`step_ca_password`). Losing it means re-issuing every certificate.
+
 ## Testing
 
 ```sh
-tests/container/run.sh
+tests/container/run.sh   # server role on a plain (container) host
+tests/image/run.sh       # freebeer-server image, managed through docker exec
+tests/swarm/run.sh       # Swarm: node setup, stack deploy, enrollment, step-ca
 ```
 
-This builds an Alpine edge image, starts a server and a client container that
-share one network namespace, runs `site.yml` twice (the second run must change
-nothing), then checks NSS, SSH keys, `kinit`, sudo through PAM and SSH password
-login.
+The Swarm test runs Docker inside a **privileged** container standing in for
+a Pi, with no network access. It skips chrony there, because a privileged
+container could set the host's clock, and preloads the image instead of
+building it. It also bootstraps a `freebeer-step` client against the
+deployed step-ca, checks the ACME provisioner, issues and verifies a
+certificate, then kills the CA container and checks it returns with the same
+root.
+
+Both start a server and a client that share one network namespace, so Docker
+bridge networking is not needed. Each runs the playbooks twice (the second run
+must change nothing), then checks NSS, SSH keys, `kinit`, sudo through PAM and
+SSH password login. The image test also recreates the server container and
+repeats the checks, to prove that all state lives in the volumes.
 
 ## Not done yet
 
 - TLS on slapd. Sessions are encrypted by GSSAPI (`minssf=56`), but plain LDAP
-  binds for apps need TLS; a step-ca issued certificate is the plan.
+  binds for apps need TLS, from a step-ca certificate (the CA is deployed;
+  issuing and renewing slapd's certificate is not wired up yet).
 - Replication: a second server with syncrepl, plus KDC failover.
-- DNS record sync (for example to Pi-hole), and a CA (step-ca).
+- Swarm: the image build on the node (`freebeer_image_build`), chrony, the
+  Pi `cmdline.txt` edit and multi-node joins are written but untested; the
+  test covers a single offline node.
+- arm64 image build: the Dockerfile is architecture-neutral, but it has only
+  been built and tested on x86_64.
+- DNS record sync (for example to Pi-hole).
+- step-ca: clients do not yet install its root certificate, and the CA has a
+  single instance (no HA; back up `/srv/freebeer/ca`).
 - Password pass-through (`{SASL}` via saslauthd) for apps that only support
   LDAP simple binds.

@@ -1,0 +1,1 @@
+{{ swarm_docker_daemon_defaults | combine(swarm_docker_daemon_options, recursive=true) | to_nice_json }}

@@ -1,0 +1,19 @@
+#!/bin/sh
+# Runs before slapd: check configuration and fix volume ownership.
+set -eu
+. /usr/libexec/freebeer/env.sh
+for f in /etc/openldap/slapd.conf /etc/krb5.conf "$KRB5_KDC_PROFILE"; do
+  [ -s "$f" ] || { log "missing $f: mount it as a config"; exit 1; }
+done
+# libldap looks up this host's own name when it starts; without a local
+# entry every ldap tool (and the healthcheck) waits on DNS.
+h=$(hostname)
+if ! awk -v h="$h" '$1 ~ /^[0-9a-fA-F.:]+$/ { for (i = 2; i <= NF; i++) if ($i == h) f = 1 } END { exit !f }' /etc/hosts; then
+  printf '127.0.1.1 %s %s\n' "$h" "${h%%.*}" >> /etc/hosts
+fi
+mkdir -p /var/lib/openldap/openldap-data /var/lib/openldap/run "$KDC_DIR"
+chown ldap:ldap /var/lib/openldap /var/lib/openldap/openldap-data /var/lib/openldap/run
+chmod 750 /var/lib/openldap /var/lib/openldap/run
+chmod 700 /var/lib/openldap/openldap-data "$KDC_DIR"
+[ -s "$KDC_DIR/kadm5.acl" ] || printf '*/admin@%s *\n' "$FREEBEER_REALM" > "$KDC_DIR/kadm5.acl"
+/usr/sbin/slaptest -Q -u -f /etc/openldap/slapd.conf

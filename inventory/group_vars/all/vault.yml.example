@@ -11,3 +11,10 @@ identity_kdc_master_password: change-me-long-random
 # until an admin runs:  kadmin.local -q "cpw <name>"
 identity_initial_passwords:
   alice: change-me-alice
+
+# step-ca (Swarm only, when step_ca_enabled). The first decrypts the CA's
+# private keys at every start; the second protects the "admin" provisioner
+# key used to issue certificates. Both 12+ characters. Changing them later
+# does not re-key an existing CA.
+step_ca_password: change-me-ca-key-password
+step_ca_provisioner_password: change-me-provisioner-password

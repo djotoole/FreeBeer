@@ -1,0 +1,114 @@
+---
+# Runs on the swarm node that hosts the CA (playbooks/swarm.yml limits it).
+- name: Check settings
+  ansible.builtin.assert:
+    that:
+      - step_ca_node in groups['swarm_nodes']
+      - step_ca_password is defined and step_ca_password | length >= 12
+      - step_ca_provisioner_password is defined and step_ca_provisioner_password | length >= 12
+    fail_msg: >-
+      step_ca_node must be a swarm_nodes host, and step_ca_password and
+      step_ca_provisioner_password (12+ characters) must be in the vault.
+    quiet: true
+
+- name: Build the image on the node
+  when: step_ca_image_build
+  block:
+    - name: Copy the build context
+      ansible.builtin.copy:
+        src: "{{ role_path }}/../../images/step-ca/"
+        dest: "{{ step_ca_build_dir }}/"
+        mode: preserve
+      register: _step_ca_context
+
+    - name: Build freebeer-step-ca
+      community.docker.docker_image_build:
+        name: "{{ step_ca_image.split(':') | first }}"
+        tag: "{{ step_ca_image.split(':')[1] | default('latest') }}"
+        path: "{{ step_ca_build_dir }}"
+        network: host
+        rebuild: "{{ 'always' if _step_ca_context is changed else 'never' }}"
+      register: _step_ca_image
+
+# The container runs as uid 1000 (user "step" in the image).
+- name: Create the data directory
+  ansible.builtin.file:
+    path: "{{ step_ca_data_dir }}"
+    state: directory
+    owner: "1000"
+    group: "1000"
+    mode: "0700"
+
+- name: Store the passwords as swarm secrets
+  community.docker.docker_secret:
+    name: "{{ item.name }}"
+    data: "{{ item.data }}"
+    state: present
+  loop:
+    - { name: step_ca_password, data: "{{ step_ca_password }}" }
+    - { name: step_ca_provisioner_password, data: "{{ step_ca_provisioner_password }}" }
+  loop_control:
+    label: "{{ item.name }}"
+  delegate_to: "{{ swarm_primary_manager }}"
+  no_log: true
+
+- name: Check whether the service exists
+  ansible.builtin.command: docker service inspect --format ok {{ step_ca_stack }}_ca
+  register: _step_ca_existing
+  changed_when: false
+  failed_when: false
+  delegate_to: "{{ swarm_primary_manager }}"
+
+- name: Create the config directory on the manager
+  ansible.builtin.file:
+    path: "{{ step_ca_config_dir }}"
+    state: directory
+    mode: "0755"
+  delegate_to: "{{ swarm_primary_manager }}"
+
+- name: Write the stack file
+  ansible.builtin.template:
+    src: stack.yml.j2
+    dest: "{{ step_ca_config_dir }}/stepca-stack.yml"
+    mode: "0644"
+  delegate_to: "{{ swarm_primary_manager }}"
+
+- name: Deploy the stack
+  community.docker.docker_stack:
+    name: "{{ step_ca_stack }}"
+    compose: ["{{ step_ca_config_dir }}/stepca-stack.yml"]
+    resolve_image: "{{ 'never' if step_ca_image_build else 'changed' }}"
+    state: present
+  delegate_to: "{{ swarm_primary_manager }}"
+
+# A rebuilt image keeps its tag, which Swarm does not notice.
+- name: Restart the CA after an image rebuild
+  ansible.builtin.command: docker service update --force --detach {{ step_ca_stack }}_ca
+  when: _step_ca_existing.rc == 0 and (_step_ca_image | default({}) is changed)
+  delegate_to: "{{ swarm_primary_manager }}"
+  changed_when: true
+
+- name: Wait for the CA to become healthy
+  ansible.builtin.command: >-
+    docker ps --quiet
+    --filter label=com.docker.swarm.service.name={{ step_ca_stack }}_ca
+    --filter health=healthy
+  register: _step_ca_container
+  until: _step_ca_container.stdout_lines | length == 1
+  retries: "{{ step_ca_wait_retries }}"
+  delay: "{{ step_ca_wait_delay }}"
+  changed_when: false
+
+- name: Read the root certificate fingerprint
+  ansible.builtin.command: >-
+    docker exec {{ _step_ca_container.stdout_lines[0] }}
+    step certificate fingerprint /home/step/certs/root_ca.crt
+  register: _step_ca_fingerprint
+  changed_when: false
+
+- name: Show how to trust the CA
+  ansible.builtin.debug:
+    msg:
+      - "CA URL: https://{{ step_ca_fqdn }}:{{ step_ca_port }}"
+      - "Root fingerprint: {{ _step_ca_fingerprint.stdout | trim }}"
+      - "step ca bootstrap --ca-url https://{{ step_ca_fqdn }}:{{ step_ca_port }} --fingerprint {{ _step_ca_fingerprint.stdout | trim }}"

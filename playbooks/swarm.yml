@@ -1,0 +1,22 @@
+---
+- name: Swarm nodes (Docker, chrony, swarm membership, labels)
+  hosts: swarm_nodes
+  roles:
+    - swarm_cluster
+
+- name: FreeBeer services on the swarm
+  hosts: freebeer_containers
+  gather_facts: false
+  roles:
+    - identity_swarm
+
+- name: Certificate authority (step-ca) on the swarm
+  hosts: swarm_nodes
+  gather_facts: false
+  tasks:
+    - name: Deploy step-ca on its node
+      ansible.builtin.include_role:
+        name: step_ca
+      when:
+        - step_ca_enabled | default(false) | bool
+        - inventory_hostname == (step_ca_node | default(groups['swarm_nodes'] | first))

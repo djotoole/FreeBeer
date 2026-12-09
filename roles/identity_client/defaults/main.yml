@@ -1,6 +1,5 @@
 ---
 identity_client_state: present          # absent = unenroll
-identity_fqdn: "{{ inventory_hostname }}"
 identity_access_rules: []
 identity_sudo_rules: []
 identity_min_id: 10000

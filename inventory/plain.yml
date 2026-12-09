@@ -7,6 +7,8 @@
 # (inventory/group_vars/all/directory.yml). "all" matches every client.
 all:
   children:
+    swarm_nodes: {}           # unused here; see inventory/swarm.yml
+    freebeer_containers: {}
     identity_servers:
       hosts:
         idm1.example.lan:

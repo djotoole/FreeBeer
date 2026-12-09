@@ -1,0 +1,22 @@
+---
+# Points this inventory host at its running, healthy container so later tasks
+# (identity_data, client keytab export) run inside it via docker exec. The
+# controller needs the docker CLI; it reaches the node's daemon over SSH.
+- name: Find the healthy container of {{ freebeer_service }}
+  ansible.builtin.command: >-
+    docker ps --quiet --no-trunc
+    --filter label=com.docker.swarm.service.name={{ freebeer_stack }}_{{ freebeer_service }}
+    --filter health=healthy
+  register: _freebeer_container
+  until: _freebeer_container.stdout_lines | length == 1
+  retries: "{{ freebeer_wait_retries }}"
+  delay: "{{ freebeer_wait_delay }}"
+  changed_when: false
+  delegate_to: "{{ freebeer_node }}"
+
+- name: Connect to the container through the node's Docker daemon
+  ansible.builtin.set_fact:
+    ansible_host: "{{ _freebeer_container.stdout_lines[0] }}"
+    ansible_docker_extra_args: "--host ssh://{{ _node.ansible_user | default('root') }}@{{ _node.ansible_host | default(freebeer_node) }}:{{ _node.ansible_port | default(22) }}"
+  vars:
+    _node: "{{ hostvars[freebeer_node] }}"

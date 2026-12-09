@@ -1,0 +1,23 @@
+---
+- name: Check platform and manager count
+  ansible.builtin.assert:
+    that:
+      - ansible_facts.os_family == 'Alpine'
+      - _managers | length != 2
+      - swarm_primary_manager in _managers
+    fail_msg: >-
+      swarm_cluster supports Alpine only, and needs 1 or 3+ managers including
+      the first swarm_nodes host (managers: {{ _managers | join(', ') }}).
+      With 2 managers, losing either one stops the swarm.
+    quiet: true
+  vars:
+    _managers: "{{ groups['swarm_nodes'] | map('extract', hostvars) | selectattr('swarm_role', 'defined') | selectattr('swarm_role', 'eq', 'manager') | map(attribute='inventory_hostname') | list + ([swarm_primary_manager] if hostvars[swarm_primary_manager].swarm_role is not defined else []) | unique }}"
+
+- name: Node setup
+  ansible.builtin.import_tasks: node.yml
+
+- name: Swarm membership
+  ansible.builtin.import_tasks: swarm.yml
+
+- name: Node labels
+  ansible.builtin.import_tasks: labels.yml

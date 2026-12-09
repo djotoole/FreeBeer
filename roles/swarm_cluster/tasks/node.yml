@@ -1,0 +1,59 @@
+---
+- name: Install packages
+  community.general.apk:
+    name: "{{ swarm_packages }}"
+    state: present
+    update_cache: "{{ swarm_apk_update_cache }}"
+
+- name: Create /etc/docker
+  ansible.builtin.file:
+    path: /etc/docker
+    state: directory
+    mode: "0755"
+
+- name: Configure Docker daemon
+  ansible.builtin.template:
+    src: daemon.json.j2
+    dest: /etc/docker/daemon.json
+    mode: "0644"
+  notify: Restart docker
+
+- name: Start services
+  ansible.builtin.service:
+    name: "{{ item }}"
+    state: started
+    enabled: true
+  loop: "{{ swarm_services }}"
+
+- name: Apply pending Docker restart
+  ansible.builtin.meta: flush_handlers
+
+- name: Find the Raspberry Pi kernel command line
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop: "{{ swarm_pi_cmdline_files }}"
+  register: _swarm_cmdline
+
+- name: Enable the memory cgroup on Raspberry Pi
+  ansible.builtin.replace:
+    path: "{{ item.stat.path }}"
+    # the single non-empty line, only if it lacks the setting
+    regexp: '^(?!.*cgroup_memory=1)(\S.*?)[ \t]*$'
+    replace: '\1 cgroup_enable=memory cgroup_memory=1'
+  loop: "{{ _swarm_cmdline.results | selectattr('stat.exists') | list }}"
+  loop_control:
+    label: "{{ item.item }}"
+  register: _swarm_cmdline_changed
+
+- name: Reboot to apply the kernel command line
+  ansible.builtin.reboot:
+  when: _swarm_cmdline_changed is changed and swarm_reboot
+
+- name: Warn that a reboot is needed
+  ansible.builtin.debug:
+    msg: "{{ inventory_hostname }}: reboot to enable the memory cgroup (or set swarm_reboot: true)."
+  when: _swarm_cmdline_changed is changed and not swarm_reboot
+
+- name: Record the swarm address
+  ansible.builtin.set_fact:
+    _swarm_addr: "{{ swarm_advertise_addr }}"

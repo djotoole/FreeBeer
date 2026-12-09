@@ -1,0 +1,22 @@
+---
+# Runs against the freebeer_containers group: one inventory host per FreeBeer
+# server, each pinned to the swarm node named in freebeer_node.
+freebeer_stack: freebeer
+swarm_primary_manager: "{{ groups['swarm_nodes'] | first }}"
+freebeer_image: freebeer-server:latest
+
+# Build the image on each node that runs a FreeBeer service (native arm64 on
+# a Pi, no registry needed). Set false to pull freebeer_image from a registry.
+freebeer_image_build: true
+freebeer_build_dir: /var/lib/freebeer/build
+
+freebeer_config_dir: /etc/freebeer        # <dir>/<service>/*.conf on the node
+freebeer_data_dir: /srv/freebeer          # <dir>/<service>/{openldap,krb5kdc}
+freebeer_kdc_logging:
+  kdc: STDERR
+  admin_server: STDERR
+  default: STDERR
+
+# Waiting for a container to become healthy (first start bootstraps the realm).
+freebeer_wait_retries: 60
+freebeer_wait_delay: 5

@@ -1,0 +1,8 @@
+---
+identity_alpine_edge: false
+identity_apk_update_cache: false
+identity_manage_etc_hosts: true
+identity_kdc_logging:
+  kdc: STDERR
+  admin_server: STDERR
+  default: STDERR

@@ -1,0 +1,39 @@
+# {{ ansible_managed }}
+services:
+  ca:
+    image: {{ step_ca_image }}
+    environment:
+      STEP_CA_NAME: "{{ step_ca_name }}"
+      STEP_CA_DNS: "{{ step_ca_dns_names | join(',') }}"
+      STEP_CA_PORT: "{{ step_ca_port }}"
+      STEP_CA_PROVISIONER: "{{ step_ca_provisioner }}"
+      STEP_CA_ACME: "{{ '1' if step_ca_acme else '0' }}"
+      STEP_CA_SSH: "{{ '1' if step_ca_ssh else '0' }}"
+    networks: [hostnet]
+    volumes:
+      - {type: bind, source: {{ step_ca_data_dir }}, target: /home/step}
+    secrets:
+      - source: step_ca_password
+        target: step_ca_password
+      - source: step_ca_provisioner_password
+        target: step_ca_provisioner_password
+    deploy:
+      replicas: 1
+      placement:
+        constraints: ["node.labels.freebeer.ca == true"]
+      restart_policy:
+        condition: any
+        delay: 5s
+      update_config:
+        order: stop-first      # host port cannot be shared during an update
+
+networks:
+  hostnet:
+    external: true
+    name: host
+
+secrets:
+  step_ca_password:
+    external: true
+  step_ca_provisioner_password:
+    external: true

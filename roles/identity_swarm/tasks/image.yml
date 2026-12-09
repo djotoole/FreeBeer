@@ -1,0 +1,28 @@
+---
+# Copies the build context to the node and builds there, so a Pi gets a
+# native arm64 image without a registry.
+- name: Build the image on the node
+  when: freebeer_image_build
+  delegate_to: "{{ freebeer_node }}"
+  block:
+    - name: Copy the build context
+      ansible.builtin.copy:
+        src: "{{ item.src }}"
+        dest: "{{ freebeer_build_dir }}/{{ item.dest }}"
+        mode: preserve
+      loop:
+        - { src: "{{ role_path }}/../../images/server/", dest: images/server/ }
+        - { src: "{{ role_path }}/../identity_server/files/", dest: roles/identity_server/files/ }
+      loop_control:
+        label: "{{ item.dest }}"
+      register: _freebeer_context
+
+    - name: Build freebeer-server
+      community.docker.docker_image_build:
+        name: "{{ freebeer_image.split(':') | first }}"
+        tag: "{{ freebeer_image.split(':')[1] | default('latest') }}"
+        path: "{{ freebeer_build_dir }}"
+        dockerfile: images/server/Dockerfile
+        network: host
+        rebuild: "{{ 'always' if _freebeer_context is changed else 'never' }}"
+      register: _freebeer_image

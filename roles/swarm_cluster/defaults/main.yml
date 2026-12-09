@@ -1,0 +1,38 @@
+---
+# The first host in the swarm_nodes group founds the swarm and is always a
+# manager. Other nodes join as workers unless swarm_role: manager is set.
+# Use 1 or 3 managers: 2 managers tolerate no failure at all.
+swarm_primary_manager: "{{ groups['swarm_nodes'] | first }}"
+swarm_role: "{{ 'manager' if inventory_hostname == swarm_primary_manager else 'worker' }}"
+swarm_advertise_addr: "{{ ansible_facts.default_ipv4.address | default(ansible_host) }}"
+
+# Extra node labels, merged with the freebeer.<service> labels this role sets
+# for FreeBeer services pinned to the node.
+swarm_node_labels: {}
+
+swarm_packages:
+  - docker
+  - docker-cli-buildx # community.docker.docker_image_build
+  - py3-docker-py     # community.docker modules
+  - py3-jsondiff      # community.docker.docker_stack
+  - py3-yaml
+  - chrony
+swarm_apk_update_cache: true
+swarm_services: [chronyd, docker]   # chrony matters: Kerberos needs clocks within 5 minutes
+
+# /etc/docker/daemon.json. Small local logs to spare SD cards and SSDs;
+# swarm_docker_daemon_options is merged over these.
+swarm_docker_daemon_defaults:
+  log-driver: local
+  log-opts:
+    max-size: 10m
+    max-file: "3"
+swarm_docker_daemon_options: {}
+
+# Raspberry Pi kernels disable the memory cgroup unless cmdline.txt enables
+# it. The change needs a reboot; set swarm_reboot: true to let the role reboot.
+swarm_pi_cmdline_files:
+  - /boot/cmdline.txt
+  - /media/mmcblk0p1/cmdline.txt
+  - /boot/firmware/cmdline.txt
+swarm_reboot: false

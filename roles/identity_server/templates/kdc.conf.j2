@@ -13,6 +13,13 @@
         supported_enctypes = {{ identity_kdc_enctypes | join(' ') }}
     }
 
+{% if identity_kdc_logging | length > 0 %}
+[logging]
+{%   for name, target in identity_kdc_logging.items() %}
+    {{ name }} = {{ target }}
+{%   endfor %}
+
+{% endif %}
 [dbmodules]
     ldap = {
         db_library = kldap

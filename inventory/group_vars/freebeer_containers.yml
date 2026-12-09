@@ -1,0 +1,12 @@
+---
+# FreeBeer servers running as Swarm services. Each inventory host is one
+# service (named after the first label of its FQDN, e.g. idm1) pinned to the
+# swarm node in freebeer_node. Ansible reaches it with docker exec through
+# that node's Docker daemon (see roles/identity_swarm/tasks/locate.yml), so
+# the controller needs the docker CLI.
+ansible_connection: community.docker.docker
+ansible_become: false
+ansible_python_interpreter: /usr/bin/python3
+freebeer_service: "{{ inventory_hostname.split('.') | first }}"
+# Host networking: clients reach the service at its node's address
+# (identity_common uses the node's ansible_host unless identity_ip is set).

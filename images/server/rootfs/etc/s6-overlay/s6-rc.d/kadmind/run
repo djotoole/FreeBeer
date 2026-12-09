@@ -1,0 +1,6 @@
+#!/bin/sh
+# kadmind (kadmin + kpasswd) runs on one server only: the primary.
+if [ "${FREEBEER_KADMIND:-1}" = 1 ]; then
+  exec /usr/sbin/kadmind -nofork
+fi
+exec s6-pause

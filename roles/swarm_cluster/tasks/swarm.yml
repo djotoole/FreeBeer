@@ -1,0 +1,30 @@
+---
+- name: Create the swarm on the primary manager
+  community.docker.docker_swarm:
+    state: present
+    advertise_addr: "{{ _swarm_addr }}"
+  register: _swarm_init
+  when: inventory_hostname == swarm_primary_manager
+
+- name: Join the other nodes
+  community.docker.docker_swarm:
+    state: join
+    advertise_addr: "{{ _swarm_addr }}"
+    remote_addrs: ["{{ hostvars[swarm_primary_manager]._swarm_addr }}:2377"]
+    join_token: "{{ _tokens.Manager if swarm_role == 'manager' else _tokens.Worker }}"
+  vars:
+    _tokens: "{{ hostvars[swarm_primary_manager]._swarm_init.swarm_facts.JoinTokens }}"
+  when: inventory_hostname != swarm_primary_manager
+  no_log: true
+
+- name: Read the swarm node id
+  ansible.builtin.command: docker info --format "{{ '{{' }}.Swarm.NodeID{{ '}}' }}"
+  register: _swarm_node_id
+  changed_when: false
+
+- name: Set the node role (promote or demote)
+  community.docker.docker_node:
+    hostname: "{{ _swarm_node_id.stdout | trim }}"
+    role: "{{ swarm_role }}"
+  delegate_to: "{{ swarm_primary_manager }}"
+  when: inventory_hostname != swarm_primary_manager

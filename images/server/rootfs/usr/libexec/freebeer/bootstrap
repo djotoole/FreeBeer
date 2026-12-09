@@ -1,0 +1,59 @@
+#!/bin/sh
+# Runs after slapd starts, before the KDC. Idempotent: creates the base
+# entries, the Kerberos realm and slapd's service keytab on first start.
+set -eu
+. /usr/libexec/freebeer/env.sh
+
+wait_ldap() {
+  i=0
+  until ldapi ldapsearch -s base -b "" -LLL dn >/dev/null 2>&1; do
+    i=$((i + 1)); [ "$i" -lt 60 ] || { log "slapd is not answering on ldapi"; exit 1; }
+    sleep 1
+  done
+}
+kadmin() {  # kadmin.local -q exits 0 on errors: fail on error output instead
+  out=$(kadmin.local -q "$1" 2>&1)
+  if printf %s "$out" | grep -qE 'usage:|while |[Ee]rror|does not exist|[Ii]nvalid'; then
+    log "kadmin.local -q '$1' failed: $out"; return 1
+  fi
+}
+
+wait_ldap
+
+if ! ldapi ldapsearch -s base -b "$FREEBEER_BASE_DN" -LLL dn >/dev/null 2>&1; then
+  log "creating $FREEBEER_BASE_DN"
+  ldapi ldapadd >/dev/null <<LDIF
+dn: $FREEBEER_BASE_DN
+objectClass: dcObject
+objectClass: organization
+dc: ${FREEBEER_DOMAIN%%.*}
+o: $FREEBEER_DOMAIN
+
+dn: ou=people,$FREEBEER_BASE_DN
+objectClass: organizationalUnit
+ou: people
+
+dn: ou=groups,$FREEBEER_BASE_DN
+objectClass: organizationalUnit
+ou: groups
+LDIF
+fi
+
+if [ ! -s "$KDC_DIR/.k5.$FREEBEER_REALM" ]; then
+  [ -s "$FREEBEER_MASTER_PASSWORD_FILE" ] || {
+    log "first start needs the master password in $FREEBEER_MASTER_PASSWORD_FILE"; exit 1; }
+  log "creating Kerberos realm $FREEBEER_REALM"
+  kdb5_ldap_util -H ldapi:/// create -subtrees "ou=people,$FREEBEER_BASE_DN" -sscope sub \
+    -r "$FREEBEER_REALM" -s -P "$(cat "$FREEBEER_MASTER_PASSWORD_FILE")" >/dev/null
+fi
+
+if [ ! -s "$LDAP_KEYTAB" ]; then
+  log "creating ldap/$FREEBEER_FQDN and its keytab"
+  kadmin.local -q "getprinc ldap/$FREEBEER_FQDN" 2>&1 | grep -q '^Principal:' \
+    || kadmin "addprinc -randkey ldap/$FREEBEER_FQDN"
+  kadmin "ktadd -norandkey -k $LDAP_KEYTAB ldap/$FREEBEER_FQDN"
+  chown root:ldap "$LDAP_KEYTAB"; chmod 640 "$LDAP_KEYTAB"
+  s6-svc -r /run/service/slapd
+  sleep 1; wait_ldap
+fi
+log "bootstrap complete"

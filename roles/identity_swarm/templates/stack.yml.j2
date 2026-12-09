@@ -1,0 +1,47 @@
+# {{ ansible_managed }}
+# One service per FreeBeer server, pinned to its node, on the host network so
+# clients see the node's address and the KDC sees real client addresses.
+services:
+{% for h in groups['freebeer_containers'] %}
+{%   set hv = hostvars[h] %}
+{%   set svc = hv.freebeer_service %}
+{%   set data = freebeer_data_dir ~ '/' ~ svc %}
+{%   set conf = freebeer_config_dir ~ '/' ~ svc %}
+  {{ svc }}:
+    image: {{ freebeer_image }}
+    environment:
+      FREEBEER_DOMAIN: "{{ identity_domain }}"
+      FREEBEER_REALM: "{{ identity_realm }}"
+      FREEBEER_BASE_DN: "{{ identity_base_dn }}"
+      FREEBEER_FQDN: "{{ hv.identity_fqdn | default(h) }}"
+      FREEBEER_KADMIND: "{{ '1' if h == identity_primary_server else '0' }}"
+    networks: [hostnet]
+    volumes:
+      - {type: bind, source: {{ data }}/openldap, target: /var/lib/openldap}
+      - {type: bind, source: {{ data }}/krb5kdc, target: /var/lib/krb5kdc}
+      - {type: bind, source: {{ conf }}/slapd.conf, target: /etc/openldap/slapd.conf, read_only: true}
+      - {type: bind, source: {{ conf }}/kdc.conf, target: /etc/krb5kdc/kdc.conf, read_only: true}
+      - {type: bind, source: {{ conf }}/krb5.conf, target: /etc/krb5.conf, read_only: true}
+    secrets:
+      - source: freebeer_master_password
+        target: freebeer_master_password
+    stop_grace_period: 30s
+    deploy:
+      replicas: 1
+      placement:
+        constraints: ["node.labels.freebeer.{{ svc }} == true"]
+      restart_policy:
+        condition: any
+        delay: 5s
+      update_config:
+        order: stop-first      # host ports cannot be shared during an update
+{% endfor %}
+
+networks:
+  hostnet:
+    external: true
+    name: host
+
+secrets:
+  freebeer_master_password:
+    external: true

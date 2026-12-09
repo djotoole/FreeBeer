@@ -26,10 +26,17 @@
   ansible.builtin.lineinfile:
     path: /etc/hosts
     regexp: '\s{{ (hostvars[item].identity_fqdn | default(item)) | regex_escape }}(\s|$)'
-    line: "{{ hostvars[item].ansible_host | default(item) }} {{ hostvars[item].identity_fqdn | default(item) }} {{ (hostvars[item].identity_fqdn | default(item)).split('.') | first }}"
+    line: "{{ _ip }} {{ hostvars[item].identity_fqdn | default(item) }} {{ (hostvars[item].identity_fqdn | default(item)).split('.') | first }}"
     unsafe_writes: true   # /etc/hosts is bind-mounted in containers
   loop: "{{ identity_server_hosts }}"
   when: identity_manage_etc_hosts
+  vars:
+    # Swarm services use their node's address (host networking); their own
+    # ansible_host is a container id.
+    _node: "{{ hostvars[item].freebeer_node | default('') }}"
+    _ip: >-
+      {{ hostvars[item].identity_ip
+         | default(hostvars[_node].ansible_host if _node else (hostvars[item].ansible_host | default(item))) }}
 
 - name: Write /etc/krb5.conf
   ansible.builtin.template:

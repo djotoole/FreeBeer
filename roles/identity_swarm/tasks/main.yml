@@ -1,0 +1,24 @@
+---
+- name: Check settings
+  ansible.builtin.assert:
+    that:
+      - freebeer_node is defined
+      - freebeer_node in groups['swarm_nodes']
+      - identity_kdc_master_password is defined
+      - identity_kdc_master_password | length >= 12
+    fail_msg: >-
+      {{ inventory_hostname }} needs freebeer_node set to a swarm_nodes host,
+      and identity_kdc_master_password (12+ characters) must be in the vault.
+    quiet: true
+
+- name: Image
+  ansible.builtin.import_tasks: image.yml
+
+- name: Configuration files
+  ansible.builtin.import_tasks: config.yml
+
+- name: Stack
+  ansible.builtin.import_tasks: stack.yml
+
+- name: Wait for the container
+  ansible.builtin.import_tasks: locate.yml

@@ -1,0 +1,24 @@
+---
+# Every FreeBeer service is pinned to its node with a freebeer.<service> label;
+# step-ca (when enabled) with freebeer.ca.
+- name: Set node labels
+  community.docker.docker_node:
+    hostname: "{{ _swarm_node_id.stdout | trim }}"
+    labels: "{{ swarm_node_labels | combine(_freebeer_labels, _ca_label) }}"
+    labels_state: merge
+  delegate_to: "{{ swarm_primary_manager }}"
+  vars:
+    _freebeer_hosts: >-
+      {{ groups['freebeer_containers'] | default([])
+         | map('extract', hostvars) | selectattr('freebeer_node', 'defined')
+         | selectattr('freebeer_node', 'eq', inventory_hostname)
+         | map(attribute='inventory_hostname') | list }}
+    _freebeer_labels: >-
+      {{ dict(_freebeer_hosts | map('regex_replace', '^([^.]+).*$', 'freebeer.\1')
+              | zip(_freebeer_hosts | map('regex_replace', '^.*$', 'true'))) }}
+    _ca_label: >-
+      {{ {'freebeer.ca': 'true'}
+         if (step_ca_enabled | default(false) | bool)
+            and inventory_hostname == (step_ca_node | default(groups['swarm_nodes'] | first))
+         else {} }}
+  when: (swarm_node_labels | combine(_freebeer_labels, _ca_label)) | length > 0

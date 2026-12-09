@@ -1,11 +1,6 @@
 ---
-identity_fqdn: "{{ inventory_hostname }}"
 identity_alpine_edge: true
 identity_alpine_edge_testing: true     # sssd is only in edge/testing
 identity_alpine_mirror: https://dl-cdn.alpinelinux.org/alpine
 identity_manage_etc_hosts: false
-identity_ticket_lifetime: 10h
-identity_renew_lifetime: 7d
 identity_apk_update_cache: true
-# kadmin.local -q exits 0 even when the command fails; tasks match stderr instead.
-identity_kadmin_error_regex: "usage:|while |[Ee]rror|does not exist|[Ii]nvalid|[Cc]annot"

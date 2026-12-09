@@ -1,0 +1,4 @@
+#!/bin/sh
+export KRB5_KTNAME=/var/lib/openldap/ldap.keytab
+exec /usr/sbin/slapd -u ldap -g ldap -h "ldapi:/// ldap:///" \
+  -f /etc/openldap/slapd.conf -d "${FREEBEER_SLAPD_DEBUG:-0}"

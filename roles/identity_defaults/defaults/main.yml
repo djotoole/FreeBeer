@@ -1,0 +1,28 @@
+---
+# Settings shared by every identity role and by both deployment modes
+# (plain hosts and Swarm containers). This role has no tasks: other roles
+# list it as a dependency so these defaults are always defined.
+
+identity_fqdn: "{{ inventory_hostname }}"
+
+# Kerberos tickets (krb5.conf)
+identity_ticket_lifetime: 10h
+identity_renew_lifetime: 7d
+
+# LDAP (slapd.conf)
+identity_ldap_db_maxsize: 1073741824        # mmap ceiling, not allocated up front
+
+# KDC (kdc.conf)
+identity_kdc_dir: /var/lib/krb5kdc
+identity_kdc_max_life: 10h
+identity_kdc_max_renewable_life: 7d
+# [logging] section of kdc.conf; empty = syslog. Swarm containers log to STDERR.
+identity_kdc_logging: {}
+identity_kdc_enctypes:
+  - aes256-cts-hmac-sha384-192:normal
+  - aes128-cts-hmac-sha256-128:normal
+  - aes256-cts-hmac-sha1-96:normal
+  - aes128-cts-hmac-sha1-96:normal
+
+# kadmin.local -q exits 0 even when the command fails; tasks match stderr instead.
+identity_kadmin_error_regex: "usage:|while |[Ee]rror|does not exist|[Ii]nvalid|[Cc]annot"

@@ -1,0 +1,5 @@
+# Test stand-in for a Pi swarm node: Alpine edge with Docker and sshd.
+# Runs privileged so dockerd can work inside it.
+FROM identity-test
+RUN apk add --no-cache docker docker-cli-buildx py3-docker-py py3-jsondiff py3-yaml chrony \
+ && sed -i 's/^Port 2222$/Port 2223/' /etc/ssh/sshd_config

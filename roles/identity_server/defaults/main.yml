@@ -1,20 +1,7 @@
 ---
-identity_fqdn: "{{ inventory_hostname }}"
-
-# LDAP
+# Plain-host server settings. Shared LDAP/KDC settings are in identity_defaults.
 identity_ldap_listen_uris: "ldapi:/// ldap:///"
-identity_ldap_db_maxsize: 1073741824        # mmap ceiling, not allocated up front
 identity_ldap_keytab: /etc/openldap/ldap.keytab
-
-# Kerberos
-identity_kdc_dir: /var/lib/krb5kdc
-identity_kdc_max_life: 10h
-identity_kdc_max_renewable_life: 7d
-identity_kdc_enctypes:
-  - aes256-cts-hmac-sha384-192:normal
-  - aes128-cts-hmac-sha256-128:normal
-  - aes256-cts-hmac-sha1-96:normal
-  - aes128-cts-hmac-sha1-96:normal
 
 identity_server_packages:
   - openrc

@@ -1,0 +1,4 @@
+#!/bin/sh
+# Healthy when slapd answers on ldapi and the KDC accepts TCP on port 88.
+ldapsearch -Q -Y EXTERNAL -H ldapi:/// -s base -b "" -LLL dn >/dev/null 2>&1 \
+  && nc -z 127.0.0.1 88

@@ -1,0 +1,19 @@
+---
+# Render the server's config files from the role templates into /out, the
+# same files a Swarm deployment mounts as configs.
+- name: Render freebeer-server configs
+  hosts: identity_servers
+  gather_facts: false
+  vars_files:
+    - ../../roles/identity_defaults/defaults/main.yml
+  tasks:
+    - name: Render
+      ansible.builtin.template:
+        src: "{{ item.src }}"
+        dest: "/out/{{ item.dest }}"
+        mode: "0644"
+      loop:
+        - { src: ../../roles/identity_server/templates/slapd.conf.j2, dest: slapd.conf }
+        - { src: ../../roles/identity_server/templates/kdc.conf.j2, dest: kdc.conf }
+        - { src: ../../roles/identity_common/templates/krb5.conf.j2, dest: krb5.conf }
+      delegate_to: localhost

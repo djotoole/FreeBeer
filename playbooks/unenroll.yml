@@ -1,4 +1,6 @@
 ---
+- import_playbook: locate.yml
+
 # ansible-playbook playbooks/unenroll.yml --limit web01.example.lan
 - name: Unenroll identity clients
   hosts: identity_clients

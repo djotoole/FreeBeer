@@ -1,0 +1,17 @@
+---
+# Offline containers, already on edge.
+identity_alpine_edge: false
+identity_apk_update_cache: false
+identity_manage_etc_hosts: true
+swarm_apk_update_cache: false
+freebeer_image_build: false        # image is preloaded into the node's Docker
+# Docker inside a container without network modules; no chrony (a privileged
+# container could set the host clock).
+swarm_docker_daemon_options:
+  iptables: false
+  ip6tables: false
+  bridge: none
+swarm_services: [docker]
+freebeer_wait_delay: 3
+step_ca_image_build: false         # preloaded too
+step_ca_wait_delay: 3

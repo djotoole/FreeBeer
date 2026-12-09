@@ -9,21 +9,11 @@
 # krb5-server-ldap ships the schema only in cn=config LDIF form; slapd.conf
 # needs the classic format, so unfold the LDIF and rewrite the attribute names.
 - name: Convert Kerberos schema to slapd.conf format
-  ansible.builtin.shell: |
-    set -eu
-    awk '/^ /{ l = l substr($0, 2); next } { if (l != "") print l; l = $0 } END { print l }' \
-        /usr/share/kerberos/kerberos.openldap.ldif \
-      | sed -n -E \
-          -e 's/^olcAttributeTypes: *(\{[0-9]+\})?/attributetype /p' \
-          -e 's/^olcObjectClasses: *(\{[0-9]+\})?/objectclass /p' \
-      > /etc/openldap/schema/kerberos.schema.new
-    if cmp -s /etc/openldap/schema/kerberos.schema.new /etc/openldap/schema/kerberos.schema; then
-      rm /etc/openldap/schema/kerberos.schema.new; echo unchanged
-    else
-      mv /etc/openldap/schema/kerberos.schema.new /etc/openldap/schema/kerberos.schema; echo changed
-    fi
+  ansible.builtin.script: >-
+    kerberos-schema.sh /usr/share/kerberos/kerberos.openldap.ldif
+    /etc/openldap/schema/kerberos.schema
   register: _identity_krb_schema
-  changed_when: _identity_krb_schema.stdout == 'changed'
+  changed_when: _identity_krb_schema.stdout | trim == 'changed'
   notify: Restart slapd
 
 - name: Write slapd.conf

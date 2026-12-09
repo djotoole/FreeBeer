@@ -1,5 +1,5 @@
 ---
 - name: Identity servers (OpenLDAP + MIT Kerberos)
-  hosts: identity_servers
+  hosts: identity_servers:!freebeer_containers
   roles:
     - identity_server

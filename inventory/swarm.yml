@@ -1,0 +1,44 @@
+---
+# Docker Swarm deployment (the default inventory, see ansible.cfg).
+# inventory/plain.yml is the alternative: servers as plain Alpine hosts.
+#
+# Inventory hostnames must be FQDNs. DNS (or identity_manage_etc_hosts) must
+# resolve each FreeBeer service name (idm1.example.lan) to its node's address.
+all:
+  children:
+    # Alpine machines running Docker. The first one founds the swarm and is a
+    # manager; later nodes join as workers. Grow to 3 managers, never 2.
+    swarm_nodes:
+      vars:
+        ansible_become: false     # connecting as root; drop with a sudo user
+        # Certificate authority (step-ca) as its own stack, pinned to one node.
+        # Needs step_ca_password and step_ca_provisioner_password in the vault.
+        step_ca_enabled: true
+        step_ca_node: pi1.example.lan
+      hosts:
+        pi1.example.lan:
+          ansible_host: 192.168.1.10
+          ansible_user: root
+        # pi2.example.lan:
+        #   ansible_host: 192.168.1.11
+        #   ansible_user: root
+        # pi3.example.lan:          # with 3 nodes, make 2 and 3 managers too
+        #   ansible_host: 192.168.1.12
+        #   ansible_user: root
+        #   swarm_role: manager
+
+    # FreeBeer servers: one Swarm service each, pinned to a node. The first
+    # is the primary (runs kadmind). A second needs LDAP replication (to do).
+    identity_servers:
+      children:
+        freebeer_containers:
+          hosts:
+            idm1.example.lan:
+              freebeer_node: pi1.example.lan
+
+    identity_clients:
+      children:
+        web:
+          hosts:
+            web01.example.lan:
+              ansible_host: 192.168.1.21
