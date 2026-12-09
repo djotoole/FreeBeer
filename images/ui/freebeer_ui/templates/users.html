@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}People{% endblock %}
+{% block body %}
+<div class="heading"><h1>People</h1><a class="button primary" href="{{ url_for('user_new') }}">Add person</a></div>
+<section class="card flush">
+<table>
+  <thead><tr><th>User</th><th>Name</th><th>Groups</th><th>SSH keys</th><th>Status</th></tr></thead>
+  <tbody>
+  {% for u in users %}
+  <tr>
+    <td><a href="{{ url_for('user_edit', name=u.name) }}"><code>{{ u.name }}</code></a>{% if u.admin %} <span class="badge admin">admin</span>{% endif %}</td>
+    <td>{{ u.full_name }}{% if u.email %}<br><small class="muted">{{ u.email }}</small>{% endif %}</td>
+    <td>{% for g in u.groups %}<span class="chip">{{ g }}</span>{% endfor %}</td>
+    <td>{{ u.ssh_keys | length }}</td>
+    <td>{% if u.disabled %}<span class="badge off">disabled</span>{% elif not u.has_principal %}<span class="badge warn">no password</span>{% else %}<span class="badge on">active</span>{% endif %}</td>
+  </tr>
+  {% else %}
+  <tr><td colspan="5" class="muted">No people yet.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</section>
+{% endblock %}

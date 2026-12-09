@@ -1,0 +1,55 @@
+---
+# Runs on the swarm node that hosts the UI (playbooks/swarm.yml limits it).
+- name: Check settings
+  ansible.builtin.assert:
+    that:
+      - freebeer_ui_node in groups['swarm_nodes']
+      - step_ca_enabled | default(false) | bool
+    fail_msg: freebeer-ui needs step-ca (step_ca_enabled) for its TLS certificate.
+    quiet: true
+
+- name: Build the image on the node
+  when: freebeer_ui_image_build
+  block:
+    - name: Copy the build context
+      ansible.builtin.copy:
+        src: "{{ role_path }}/../../images/ui/"
+        dest: "{{ freebeer_ui_build_dir }}/"
+        mode: preserve
+      register: _ui_context
+
+    - name: Build freebeer-ui
+      community.docker.docker_image_build:
+        name: "{{ freebeer_ui_image.split(':') | first }}"
+        tag: "{{ freebeer_ui_image.split(':')[1] | default('latest') }}"
+        path: "{{ freebeer_ui_build_dir }}"
+        network: host
+        rebuild: "{{ 'always' if _ui_context is changed else 'never' }}"
+      register: _ui_image
+
+- name: Create directories
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: "{{ item.owner | default(omit) }}"
+    group: "{{ item.owner | default(omit) }}"
+    mode: "{{ item.mode }}"
+  loop:
+    - { path: "{{ freebeer_ui_config_dir }}", mode: "0755" }
+    - { path: "{{ freebeer_ui_data_dir }}", mode: "0755" }
+    - { path: "{{ freebeer_ui_data_dir }}/tls", mode: "0700", owner: "1000" }   # uid "ui"
+  loop_control:
+    label: "{{ item.path }}"
+
+- name: Render krb5.conf
+  ansible.builtin.template:
+    src: "{{ role_path }}/../identity_common/templates/krb5.conf.j2"
+    dest: "{{ freebeer_ui_config_dir }}/krb5.conf"
+    mode: "0644"
+  register: _ui_config
+
+- name: TLS certificate
+  ansible.builtin.import_tasks: tls.yml
+
+- name: Deploy
+  ansible.builtin.import_tasks: stack.yml

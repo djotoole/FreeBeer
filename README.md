@@ -9,7 +9,8 @@ packaged software and Ansible:
 |---|---|
 | Directory | OpenLDAP (`slapd`, mdb) |
 | Kerberos KDC | MIT krb5 with its LDAP backend: principals live on the users' LDAP entries |
-| Management | Ansible: users, groups and rules are YAML in this repository |
+| Management | freebeer-ui (web) for people and groups; Ansible for servers, clients, access and sudo rules |
+| Certificates | Smallstep step-ca (X.509, ACME) |
 | Clients | Stock sssd + Kerberos; enrolled by Ansible, no custom client |
 
 No LDAP admin password exists anywhere. Root on the server talks to slapd over
@@ -35,16 +36,19 @@ roles/
   swarm_cluster/                  Docker + Swarm on Alpine nodes, node labels
   identity_swarm/                 freebeer-server stack: image, configs, secret, deploy
   step_ca/                        step-ca stack: certificate authority on one node
+  identity_ui/                    freebeer-ui stack: web UI, TLS from step-ca
   identity_common/                krb5.conf, Alpine edge repositories, /etc/hosts
   identity_server/                slapd + schemas, KDC/kadmind on the LDAP backend
   identity_data/                  YAML → LDAP entries + Kerberos principals
   identity_client/                keytab, sssd, NSS, PAM, sudo, sshd
 images/server/                    freebeer-server container image (s6-overlay)
 images/step-ca/                   freebeer-step-ca: step-ca, initialises itself
+images/ui/                        freebeer-ui: web UI (Flask + gunicorn, no JavaScript)
 images/step-cli/                  freebeer-step: Smallstep CLI (`step`) tool image
 tests/container/run.sh            end-to-end test, server role on a plain host
 tests/image/run.sh                end-to-end test, server as a container
-tests/swarm/run.sh                end-to-end test, Swarm deployment
+tests/swarm/run.sh                end-to-end test, Swarm deployment (with step-ca and the UI)
+tests/ui/check.py                 drives freebeer-ui's forms like a browser
 ```
 
 ## Quick start
@@ -62,10 +66,12 @@ ansible-playbook site.yml --ask-vault-pass
 `ansible.cfg`) or `-i inventory/plain.yml`. Plays with no matching hosts are
 skipped.
 
-Day to day, edit `directory.yml` and run `ansible-playbook playbooks/directory.yml`.
-Changes to access or sudo rules also need `playbooks/clients.yml`, because the
-rules are rendered onto each client. Users change their own password with
-`kpasswd`.
+Day to day, manage people and groups in **freebeer-ui**
+(`https://id.example.lan:8443/`, sign in as `alice/admin`). `directory.yml`
+only seeds the directory on the first run (see "Web UI" below). Access and
+sudo rules stay in `directory.yml`: after changing them run
+`playbooks/clients.yml`, because the rules are rendered onto each client.
+Users change their own password and SSH keys in the UI, or with `kpasswd`.
 
 Inventory hostnames must be FQDNs, and each host's own hostname must match,
 because Kerberos host principals are `host/<fqdn>`. DNS is not managed here:
@@ -83,6 +89,67 @@ the servers and clients need A records, for example from Pi-hole, or set
   `/etc/sudoers.d/identity` and checked with `visudo`.
 - **SSH:** keys come from LDAP via `sss_ssh_authorizedkeys`. Kerberos ticket
   logins (GSSAPI) and passwords checked against the KDC also work.
+
+## Web UI (freebeer-ui)
+
+A small web front end, deployed by `site.yml` as its own Swarm stack
+(`freebeer-ui`) when `freebeer_ui_enabled` is set (it is, in
+`inventory/swarm.yml`). It needs step-ca for its certificate.
+
+**Who can do what.** You sign in with a Kerberos principal:
+
+- `alice`: **self-service**. Change your password, manage your SSH keys, see
+  your groups.
+- `alice/admin`: **administration**. People (create, edit, groups, SSH keys,
+  reset password, disable, delete, make administrator) and groups (create,
+  members, delete). Administrators are separate `<user>/admin` principals with
+  their own password, as in MIT Kerberos practice; `admin: true` in
+  `directory.yml` creates one, and the UI can grant it to others.
+
+The UI has **no account or privileges of its own**. Signing in gets a ticket
+for you, kept in a private credential cache inside the container (deleted at
+sign-out, never written to a volume). Every
+change runs with that ticket: LDAP writes over SASL GSSAPI, Kerberos changes
+through `kadmin`. So the existing rules decide what is allowed:
+
+- slapd ACLs: `<user>/admin` principals may write `ou=people` and `ou=groups`;
+  everyone may write their own `sshPublicKey`; Kerberos attributes and keys
+  are never writable over LDAP.
+- `kadm5.acl`: `*/admin` principals may administer Kerberos.
+- kadmind and slapd log the real person behind each change.
+
+A compromised UI container therefore holds nothing worth stealing beyond the
+sessions in progress. Passwords that are due for a change (new accounts, resets,
+`+needchange`) are changed on the sign-in page. Sessions end with the ticket
+(10 hours by default) or when the container restarts.
+
+**Source of truth.** With the UI, LDAP is the source of truth for people and
+groups. `identity_directory_mode: seed` (the default) makes the
+`identity_data` role create the users, groups and principals in
+`directory.yml` only if they are missing, and never change them afterwards,
+so Ansible runs do not undo UI edits. `state: absent` still deletes.
+`identity_directory_mode: sync` is the old behaviour (YAML is authoritative);
+do not use the UI for people then. New ids from the UI start at
+`freebeer_ui_uid_min` (10001) for people and `freebeer_ui_gid_min` (20001) for
+groups.
+
+**Deployment** (`roles/identity_ui`):
+
+- builds `freebeer-ui` on its node (`freebeer_ui_node`, label `freebeer.ui`);
+- host networking on port 8443 (`freebeer_ui_port`), URL
+  `https://id.<domain>:8443/` (`freebeer_ui_fqdn`, which DNS must resolve);
+- gets its first certificate from step-ca (the `admin` provisioner, run inside
+  the step-ca container); the UI then renews it itself with `step ca renew`
+  and reloads gunicorn. Ansible re-issues only if it has expired;
+- writes the identity servers and the CA into the container's `/etc/hosts`
+  (`freebeer_ui_static_hosts`), until DNS resolves them.
+
+Browsers must trust the FreeBeer root CA (the Certificates page shows how).
+
+**The servers need `kadmin/<fqdn>`.** It lets kadmin clients use an existing
+ticket. `kdb5_ldap_util` does not create it, so the server image's bootstrap
+and the `identity_server` role do. Existing realms get it on the next start
+or run.
 
 ## Alpine notes (edge)
 
@@ -250,7 +317,13 @@ container could set the host's clock, and preloads the image instead of
 building it. It also bootstraps a `freebeer-step` client against the
 deployed step-ca, checks the ACME provisioner, issues and verifies a
 certificate, then kills the CA container and checks it returns with the same
-root.
+root. Then `tests/ui/check.py` drives freebeer-ui over HTTPS (trusting the
+step-ca root): first sign-in with a forced password change, creating a person
+and a group, resetting and disabling, granting and removing an administrator,
+deleting, self-service password and SSH keys, and refusals (non-admins,
+forged form tokens, disabled accounts). A client then checks the results
+(NSS, `kinit`, SSH keys), and a further `site.yml` run must change nothing and
+keep the UI's changes.
 
 Both start a server and a client that share one network namespace, so Docker
 bridge networking is not needed. Each runs the playbooks twice (the second run
@@ -272,5 +345,9 @@ repeats the checks, to prove that all state lives in the volumes.
 - DNS record sync (for example to Pi-hole).
 - step-ca: clients do not yet install its root certificate, and the CA has a
   single instance (no HA; back up `/srv/freebeer/ca`).
+- freebeer-ui: access and sudo rules, hosts and certificate issuance are not
+  in the UI yet (rules are still YAML; certificates are shown, not issued).
+  No audit view (the servers' logs have it). One instance, sessions lost on
+  restart.
 - Password pass-through (`{SASL}` via saslauthd) for apps that only support
   LDAP simple binds.

@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}Certificates{% endblock %}
+{% block body %}
+<h1>Certificate authority</h1>
+{% if site.ca_url %}
+<section class="card">
+  <dl class="facts">
+    <dt>CA URL</dt><dd><code>{{ site.ca_url }}</code></dd>
+    <dt>Root fingerprint</dt><dd>{% if fingerprint %}<code class="wrap">{{ fingerprint }}</code>{% else %}<span class="muted">not available here: the UI has no copy of the root certificate</span>{% endif %}</dd>
+    <dt>ACME directory</dt><dd><code>{{ site.ca_url }}/acme/acme/directory</code></dd>
+  </dl>
+</section>
+<div class="grid">
+<section class="card">
+  <h2>Trust this CA</h2>
+  <p class="muted">On any machine with the <code>step</code> CLI:</p>
+  <pre>step ca bootstrap --ca-url {{ site.ca_url }} \
+  --fingerprint {{ fingerprint or '&lt;root fingerprint&gt;' | safe }} --install</pre>
+</section>
+<section class="card">
+  <h2>Get a certificate</h2>
+  <p class="muted">With the <code>admin</code> provisioner (password from an administrator):</p>
+  <pre>step ca certificate host.{{ site.domain }} host.crt host.key \
+  --provisioner admin</pre>
+  <p class="muted">Or point any ACME client (certbot, Caddy, Traefik) at the ACME directory.</p>
+</section>
+</div>
+{% else %}
+<section class="card"><p class="muted">No certificate authority is configured.</p></section>
+{% endif %}
+{% endblock %}

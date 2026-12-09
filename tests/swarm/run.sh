@@ -8,6 +8,7 @@
 #   sw-ctl  Ansible controller (docker CLI reaches sw-pi1 over SSH)
 #   sw-cli  client to enroll, sshd :2222
 # step-ca listens on :9000 in the same namespace; freebeer-step is its client.
+# freebeer-ui listens on :8443; tests/ui/check.py drives it from sw-ctl.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 project=$(cd "$here/../.." && pwd)
@@ -32,6 +33,7 @@ docker build --network host -q -t freebeer-swarm-node -f "$here/Dockerfile.node"
 docker build --network host -q -f "$project/images/server/Dockerfile" -t freebeer-server "$project" >/dev/null
 docker build --network host -q -t freebeer-step-ca "$project/images/step-ca" >/dev/null
 docker build --network host -q -t freebeer-step "$project/images/step-cli" >/dev/null
+docker build --network host -q -t freebeer-ui "$project/images/ui" >/dev/null
 
 docker rm -f -v $names >/dev/null 2>&1 || true
 docker run -d --init --name sw-net --network none --hostname idm1.example.lan identity-test >/dev/null
@@ -48,11 +50,11 @@ docker exec sw-ctl sh -c 'printf "Host 127.0.0.1\n  StrictHostKeyChecking no\n  
 
 play() { docker exec sw-ctl sh -c "cd /work && ansible-playbook -i /inv/hosts.yml -e @/inv/overrides.yml $*"; }
 
-echo "### swarm node (step-ca waits for site.yml: its image is preloaded below)"
-play playbooks/swarm.yml --limit swarm_nodes -e step_ca_enabled=false | tee "$work/node.log" | tail -3
+echo "### swarm node (step-ca and the UI wait for site.yml: images are preloaded below)"
+play playbooks/swarm.yml --limit swarm_nodes -e step_ca_enabled=false -e freebeer_ui_enabled=false | tee "$work/node.log" | tail -3
 grep -qE 'failed=[1-9]' "$work/node.log" && { echo "FAIL: node setup"; exit 1; }
 echo "### preload the images into the node's Docker (no registry, offline)"
-docker save freebeer-server:latest freebeer-step-ca:latest | docker exec -i sw-pi1 docker load -q
+docker save freebeer-server:latest freebeer-step-ca:latest freebeer-ui:latest | docker exec -i sw-pi1 docker load -q
 
 echo "### site.yml: swarm, stack, directory, clients"
 play site.yml | tail -5
@@ -104,6 +106,30 @@ run_ca_checks() {
 }
 echo "### step-ca"
 fp1=$(run_ca_checks) || exit 1
+
+echo "### freebeer-ui (HTTPS, certificate from step-ca)"
+docker exec sw-ctl sh -c 'grep -q id.example.lan /etc/hosts || echo "127.0.0.1 id.example.lan" >> /etc/hosts'
+docker exec sw-pi1 cat /srv/freebeer/ui/tls/root_ca.crt > "$work/root_ca.crt"
+docker cp "$work/root_ca.crt" sw-ctl:/tmp/root_ca.crt >/dev/null
+docker cp "$project/tests/ui/check.py" sw-ctl:/tmp/check.py >/dev/null
+docker exec sw-ctl python3 /tmp/check.py https://id.example.lan:8443 /tmp/root_ca.crt
+docker exec sw-cli sh -c '
+  set -e; kdestroy -A 2>/dev/null || true; rm -rf /var/lib/sss/db/* /var/lib/sss/mc/*
+  rc-service identity-sssd restart >/dev/null 2>&1; rc-service nscd restart >/dev/null 2>&1; sleep 3
+  id carol | grep -q "(web-ops)" && id carol | grep -q "(dev)"   && echo "ok   client: carol (made in the UI) resolves with groups"
+  echo Carol-Pass-12345 | kinit carol >/dev/null                  && echo "ok   client: kinit carol with the password she chose"
+  sss_ssh_authorizedkeys carol | grep -q carol@test               && echo "ok   client: carol'"'"'s own SSH key"
+  ! echo Bob-Pass-12345 | kinit bob >/dev/null 2>&1               && echo "ok   client: disabled bob cannot kinit"
+  [ "$(sss_ssh_authorizedkeys alice | wc -l)" = 2 ]                && echo "ok   client: alice has the key added in the UI"
+'
+echo "### site.yml again: seed mode must keep the UI's changes"
+play site.yml | tee "$work/third.log" | tail -4
+grep -qE 'changed=[1-9]' "$work/third.log" && { echo "FAIL: not idempotent after UI changes"; exit 1; }
+docker exec sw-cli sh -c '
+  set -e; rm -rf /var/lib/sss/db/* /var/lib/sss/mc/*; rc-service identity-sssd restart >/dev/null 2>&1; sleep 3
+  [ "$(sss_ssh_authorizedkeys alice | wc -l)" = 2 ] && id carol >/dev/null && echo "ok   UI changes survive an Ansible run"
+  ! echo Bob-Pass-12345 | kinit bob >/dev/null 2>&1 && echo "ok   bob stays disabled"
+'
 
 echo "### kill the container: Swarm must restart it with its state"
 docker exec sw-pi1 sh -c 'docker rm -f $(docker ps -q -f label=com.docker.swarm.service.name=freebeer_idm1)' >/dev/null

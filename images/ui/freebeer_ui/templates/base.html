@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}{% endblock %} · FreeBeer</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="{{ url_for('index') }}"><span class="mark">FB</span> FreeBeer <small>{{ site.realm }}</small></a>
+  {% if me %}
+  <nav>
+    {% if is_admin %}
+    <a href="{{ url_for('users') }}" class="{{ 'on' if request.endpoint and request.endpoint.startswith('user') }}">People</a>
+    <a href="{{ url_for('groups') }}" class="{{ 'on' if request.endpoint and request.endpoint.startswith('group') }}">Groups</a>
+    {% endif %}
+    <a href="{{ url_for('ca') }}" class="{{ 'on' if request.endpoint == 'ca' }}">Certificates</a>
+    <a href="{{ url_for('account') }}" class="{{ 'on' if request.endpoint and request.endpoint.startswith('account') }}">My account</a>
+  </nav>
+  <form class="who" method="post" action="{{ url_for('logout') }}">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <span class="{{ 'badge admin' if is_admin else 'badge' }}">{{ me }}</span>
+    <button class="link">Sign out</button>
+  </form>
+  {% endif %}
+</header>
+<main>
+  {% with messages = get_flashed_messages(with_categories=true) %}
+  {% for kind, text in messages %}<p class="flash {{ kind }}" role="status">{{ text }}</p>{% endfor %}
+  {% endwith %}
+  {% block body %}{% endblock %}
+</main>
+</body>
+</html>

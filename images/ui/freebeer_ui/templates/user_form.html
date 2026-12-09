@@ -1,0 +1,87 @@
+{% extends "base.html" %}
+{% block title %}{{ user.name if user else 'Add person' }}{% endblock %}
+{% block body %}
+<div class="heading">
+  <h1>{% if user %}<code>{{ user.name }}</code> {% if user.admin %}<span class="badge admin">admin</span>{% endif %}
+      {% if user.disabled %}<span class="badge off">disabled</span>{% endif %}{% else %}Add person{% endif %}</h1>
+  <a href="{{ url_for('users') }}">← People</a>
+</div>
+<div class="grid wide-left">
+<section class="card">
+  <form method="post">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    {% if not user %}
+    <label>User name <input name="name" value="{{ form.name or '' }}" pattern="[a-z_][a-z0-9_\-]{0,31}" autocapitalize="none" required autofocus>
+      <small class="muted">Lowercase, used to log in. Cannot be changed later.</small></label>
+    {% else %}
+    <p class="muted">uid {{ user.uid }} · home <code>{{ user.home }}</code></p>
+    {% endif %}
+    <label>Full name <input name="full_name" value="{{ form.full_name or (user.full_name if user else '') }}" required></label>
+    <label>E-mail <input name="email" type="email" value="{{ form.email or (user.email if user else '') }}"></label>
+    <label>Shell <input name="shell" value="{{ form.shell or (user.shell if user else default_shell) }}" required></label>
+    <fieldset><legend>Groups</legend>
+      {% for g in groups %}
+      <label class="check"><input type="checkbox" name="groups" value="{{ g.name }}" {{ 'checked' if g.name in member_of }}> {{ g.name }} {% if g.description %}<small class="muted">{{ g.description }}</small>{% endif %}</label>
+      {% else %}<span class="muted">No groups yet.</span>{% endfor %}
+    </fieldset>
+    <label>SSH public keys <textarea name="ssh_keys" rows="4" spellcheck="false">{{ form.ssh_keys or (user.ssh_keys | join('\n') if user else '') }}</textarea></label>
+    {% if not user %}
+    <fieldset><legend>First password</legend>
+      <p class="muted">They must change it at first sign-in. Leave empty to set one later.</p>
+      <label>Password <input name="password" type="password" autocomplete="new-password" minlength="10"></label>
+      <label>Repeat <input name="confirm" type="password" autocomplete="new-password" minlength="10"></label>
+    </fieldset>
+    {% endif %}
+    <button class="primary">{{ 'Save' if user else 'Create' }}</button>
+  </form>
+</section>
+{% if user %}
+<aside>
+  <section class="card">
+    <h2>{{ 'Reset password' if user.has_principal else 'Set password' }}</h2>
+    <form method="post" action="{{ url_for('user_password', name=user.name) }}">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <label>New password <input name="password" type="password" autocomplete="new-password" minlength="10" required></label>
+      <label>Repeat <input name="confirm" type="password" autocomplete="new-password" minlength="10" required></label>
+      <button>Set password</button>
+      <small class="muted">They must change it at next sign-in.</small>
+    </form>
+  </section>
+  {% if user.name != me.split('/')[0] %}
+  <section class="card">
+    <h2>Access</h2>
+    <form method="post" action="{{ url_for('user_enabled', name=user.name) }}">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="enable" value="{{ '1' if user.disabled else '0' }}">
+      <button class="{{ '' if user.disabled else 'danger' }}">{{ 'Enable account' if user.disabled else 'Disable account' }}</button>
+    </form>
+    <h3>Administrator</h3>
+    <form method="post" action="{{ url_for('user_admin', name=user.name) }}">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      {% if user.admin %}
+      <p class="muted"><code>{{ user.name }}/admin</code> can manage people and groups.</p>
+      <input type="hidden" name="grant" value="0">
+      <button class="danger">Remove {{ user.name }}/admin</button>
+      {% else %}
+      <p class="muted">Creates <code>{{ user.name }}/admin</code>, a separate principal with its own password.</p>
+      <input type="hidden" name="grant" value="1">
+      <label>Password <input name="password" type="password" autocomplete="new-password" minlength="10" required></label>
+      <label>Repeat <input name="confirm" type="password" autocomplete="new-password" minlength="10" required></label>
+      <button>Make administrator</button>
+      {% endif %}
+    </form>
+  </section>
+  <section class="card danger-zone">
+    <h2>Delete</h2>
+    <form method="post" action="{{ url_for('user_delete', name=user.name) }}">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <label>Type <code>{{ user.name }}</code> to confirm <input name="confirm_name" autocomplete="off" required></label>
+      <button class="danger">Delete {{ user.name }}</button>
+      <small class="muted">Removes the account, its principals and its private group. Home directories on hosts are kept.</small>
+    </form>
+  </section>
+  {% endif %}
+</aside>
+{% endif %}
+</div>
+{% endblock %}

@@ -1,4 +1,8 @@
 ---
+# seed: create missing users, groups and principals, never change existing
+#       ones (freebeer-ui owns them after the first run).
+# sync: make LDAP match the YAML exactly (the YAML is the source of truth).
+identity_directory_mode: seed
 identity_users: []
 identity_groups: []
 identity_initial_passwords: {}

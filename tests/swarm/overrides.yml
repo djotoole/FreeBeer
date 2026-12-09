@@ -15,3 +15,5 @@ swarm_services: [docker]
 freebeer_wait_delay: 3
 step_ca_image_build: false         # preloaded too
 step_ca_wait_delay: 3
+freebeer_ui_image_build: false
+freebeer_ui_wait_delay: 3

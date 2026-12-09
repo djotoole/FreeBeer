@@ -47,6 +47,11 @@ if [ ! -s "$KDC_DIR/.k5.$FREEBEER_REALM" ]; then
     -r "$FREEBEER_REALM" -s -P "$(cat "$FREEBEER_MASTER_PASSWORD_FILE")" >/dev/null
 fi
 
+# kadmin/<fqdn>: kadmin clients with an existing ticket (freebeer-ui) use it.
+# kdb5_util create makes it, kdb5_ldap_util does not.
+kadmin.local -q "getprinc kadmin/$FREEBEER_FQDN" 2>&1 | grep -q '^Principal:' \
+  || kadmin "addprinc -randkey kadmin/$FREEBEER_FQDN"
+
 if [ ! -s "$LDAP_KEYTAB" ]; then
   log "creating ldap/$FREEBEER_FQDN and its keytab"
   kadmin.local -q "getprinc ldap/$FREEBEER_FQDN" 2>&1 | grep -q '^Principal:' \

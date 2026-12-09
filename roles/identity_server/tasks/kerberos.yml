@@ -39,6 +39,20 @@
     creates: "{{ identity_kdc_dir }}/.k5.{{ identity_realm }}"
   no_log: true
 
+# kadmin/<fqdn> lets kadmin clients authenticate with an existing ticket (what
+# freebeer-ui does for signed-in administrators). kdb5_util create makes it,
+# kdb5_ldap_util does not.
+- name: Check for the kadmin host principal
+  ansible.builtin.command: kadmin.local -q "getprinc kadmin/{{ identity_fqdn }}"
+  register: _identity_kadmin_host
+  changed_when: false
+  failed_when: false
+
+- name: Create the kadmin host principal
+  ansible.builtin.command: kadmin.local -q "addprinc -randkey kadmin/{{ identity_fqdn }}"
+  when: "'Principal:' not in _identity_kadmin_host.stdout"
+  changed_when: true
+
 - name: Start Kerberos services
   ansible.builtin.service:
     name: "{{ item }}"

@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}Groups{% endblock %}
+{% block body %}
+<div class="heading"><h1>Groups</h1><a class="button primary" href="{{ url_for('group_new') }}">Add group</a></div>
+<p class="muted">Who may log in where, and sudo rights, are set per group in Ansible (<code>identity_access_rules</code>, <code>identity_sudo_rules</code>).</p>
+<section class="card flush">
+<table>
+  <thead><tr><th>Group</th><th>gid</th><th>Description</th><th>Members</th></tr></thead>
+  <tbody>
+  {% for g in groups %}
+  <tr>
+    <td><a href="{{ url_for('group_edit', name=g.name) }}"><code>{{ g.name }}</code></a></td>
+    <td>{{ g.gid }}</td>
+    <td>{{ g.description }}</td>
+    <td>{% for m in g.members %}<span class="chip">{{ m }}</span>{% else %}<span class="muted">none</span>{% endfor %}</td>
+  </tr>
+  {% else %}
+  <tr><td colspan="4" class="muted">No groups yet.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</section>
+{% endblock %}

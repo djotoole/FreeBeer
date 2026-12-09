@@ -1,11 +1,15 @@
 ---
+# Members and description are set at creation (seed) or kept exact (sync).
 - name: Create groups
   community.general.ldap_entry:
     dn: "cn={{ item.name }},{{ _identity_groups_dn }}"
     objectClass: [posixGroup]
-    attributes:
-      cn: "{{ item.name }}"
-      gidNumber: "{{ item.gid }}"
+    attributes: >-
+      {{ {'cn': item.name, 'gidNumber': item.gid | string}
+         | combine({'description': item.description} if item.description is defined else {})
+         | combine({'memberUid': _members} if _members else {}) }}
+  vars:
+    _members: "{{ _identity_present_users | selectattr('groups', 'defined') | selectattr('groups', 'contains', item.name) | map(attribute='name') | list }}"
   loop: "{{ _identity_present_groups }}"
   loop_control:
     label: "{{ item.name }}"
@@ -21,6 +25,7 @@
   loop: "{{ _identity_present_groups }}"
   loop_control:
     label: "{{ item.name }}"
+  when: identity_directory_mode == 'sync'
 
 - name: Create user private groups
   community.general.ldap_entry:

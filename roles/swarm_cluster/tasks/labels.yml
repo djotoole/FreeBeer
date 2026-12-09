@@ -1,10 +1,10 @@
 ---
 # Every FreeBeer service is pinned to its node with a freebeer.<service> label;
-# step-ca (when enabled) with freebeer.ca.
+# step-ca and freebeer-ui (when enabled) with freebeer.ca and freebeer.ui.
 - name: Set node labels
   community.docker.docker_node:
     hostname: "{{ _swarm_node_id.stdout | trim }}"
-    labels: "{{ swarm_node_labels | combine(_freebeer_labels, _ca_label) }}"
+    labels: "{{ swarm_node_labels | combine(_freebeer_labels, _ca_label, _ui_label) }}"
     labels_state: merge
   delegate_to: "{{ swarm_primary_manager }}"
   vars:
@@ -21,4 +21,9 @@
          if (step_ca_enabled | default(false) | bool)
             and inventory_hostname == (step_ca_node | default(groups['swarm_nodes'] | first))
          else {} }}
-  when: (swarm_node_labels | combine(_freebeer_labels, _ca_label)) | length > 0
+    _ui_label: >-
+      {{ {'freebeer.ui': 'true'}
+         if (freebeer_ui_enabled | default(false) | bool)
+            and inventory_hostname == (freebeer_ui_node | default(groups['swarm_nodes'] | first))
+         else {} }}
+  when: (swarm_node_labels | combine(_freebeer_labels, _ca_label, _ui_label)) | length > 0

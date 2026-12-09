@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block title %}{{ group.name if group else 'Add group' }}{% endblock %}
+{% block body %}
+<div class="heading">
+  <h1>{% if group %}<code>{{ group.name }}</code>{% else %}Add group{% endif %}</h1>
+  <a href="{{ url_for('groups') }}">← Groups</a>
+</div>
+<div class="grid wide-left">
+<section class="card">
+  <form method="post">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    {% if not group %}
+    <label>Group name <input name="name" value="{{ form.name or '' }}" pattern="[a-z_][a-z0-9_\-]{0,31}" autocapitalize="none" required autofocus></label>
+    {% else %}
+    <p class="muted">gid {{ group.gid }}</p>
+    {% endif %}
+    <label>Description <input name="description" value="{{ form.description or (group.description if group else '') }}"></label>
+    {% if group %}
+    <fieldset><legend>Members</legend>
+      {% for u in users %}
+      <label class="check"><input type="checkbox" name="members" value="{{ u.name }}" {{ 'checked' if u.name in group.members }}> {{ u.name }} <small class="muted">{{ u.full_name }}</small></label>
+      {% else %}<span class="muted">No people yet.</span>{% endfor %}
+    </fieldset>
+    {% endif %}
+    <button class="primary">{{ 'Save' if group else 'Create' }}</button>
+  </form>
+</section>
+{% if group %}
+<aside>
+  <section class="card danger-zone">
+    <h2>Delete</h2>
+    <form method="post" action="{{ url_for('group_delete', name=group.name) }}">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <label>Type <code>{{ group.name }}</code> to confirm <input name="confirm_name" autocomplete="off" required></label>
+      <button class="danger">Delete group</button>
+      <small class="muted">Access and sudo rules in Ansible that name it stop matching anyone.</small>
+    </form>
+  </section>
+</aside>
+{% endif %}
+</div>
+{% endblock %}

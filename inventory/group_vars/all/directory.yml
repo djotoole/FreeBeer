@@ -1,7 +1,19 @@
 ---
-# Declarative directory data, synced into LDAP + Kerberos by the
-# identity_data role. Removing an entry from these lists does NOT delete it:
-# set "state: absent" first, run the playbook, then remove the entry.
+# Directory data loaded into LDAP + Kerberos by the identity_data role.
+#
+# identity_directory_mode (identity_data defaults):
+#   seed (default)  users and groups below are created if missing, and never
+#                   changed afterwards: manage them in freebeer-ui.
+#   sync            LDAP is kept exactly as written here (YAML is the source
+#                   of truth); do not edit people in freebeer-ui then.
+# "state: absent" deletes in both modes. Removing an entry from these lists
+# does NOT delete it: set "state: absent" first, run the playbook, then remove
+# the entry.
+#
+# admin: true also creates "<name>/admin", the principal used to administer
+# FreeBeer (freebeer-ui login, kadmin). Its first password comes from
+# identity_initial_passwords["<name>/admin"] (vault) and must be changed at
+# first login.
 
 identity_users:
   - name: alice
@@ -10,6 +22,7 @@ identity_users:
     email: alice@example.lan
     shell: /bin/sh
     groups: [admins]
+    admin: true                   # creates alice/admin
     ssh_keys:
       - ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExampleExampleExampleExampleExampleExample alice@laptop
   - name: bob
@@ -28,6 +41,9 @@ identity_groups:
     gid: 20002
     description: Web server operators
 
+# Access and sudo rules stay in Ansible: they are rendered onto each client.
+# Groups named here can be created and filled in freebeer-ui.
+#
 # Who may log in where. hostgroups are inventory groups ("all" = every client).
 # A client that matches no rule allows no directory user to log in.
 identity_access_rules:

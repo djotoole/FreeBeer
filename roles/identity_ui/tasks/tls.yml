@@ -1,0 +1,66 @@
+---
+# The first certificate is issued inside the step-ca container with the admin
+# provisioner; afterwards the UI container renews it itself (mutual TLS with
+# the current certificate, no secret). Re-issued only when it is missing or
+# about to expire, e.g. after the UI was down for longer than its lifetime.
+- name: Look for the current certificate
+  ansible.builtin.stat:
+    path: "{{ freebeer_ui_data_dir }}/tls/ui.crt"
+  register: _ui_cert
+
+- name: Check whether it expires soon
+  ansible.builtin.command: >-
+    docker run --rm --network none --user 1000
+    -v {{ freebeer_ui_data_dir }}/tls:/t:ro --entrypoint step {{ freebeer_ui_image }}
+    certificate needs-renewal --expires-in {{ freebeer_ui_cert_reissue_within }} /t/ui.crt
+  register: _ui_needs_renewal
+  when: _ui_cert.stat.exists
+  changed_when: false
+  failed_when: _ui_needs_renewal.rc not in [0, 1]   # 0 = renew, 1 = still good
+
+- name: Issue a certificate from step-ca
+  when: not _ui_cert.stat.exists or _ui_needs_renewal.rc == 0
+  block:
+    - name: Find the step-ca container
+      ansible.builtin.command: >-
+        docker ps --quiet --filter label=com.docker.swarm.service.name={{ freebeer_ui_ca_service }}
+        --filter health=healthy
+      register: _ui_ca_container
+      until: _ui_ca_container.stdout_lines | length == 1
+      retries: 30
+      delay: 5
+      changed_when: false
+      delegate_to: "{{ freebeer_ui_ca_node }}"
+
+    - name: Issue the certificate inside the step-ca container
+      ansible.builtin.shell: >-
+        set -e;
+        docker exec {{ _c }} step ca certificate {{ freebeer_ui_fqdn }} /tmp/ui.crt /tmp/ui.key
+        --provisioner {{ step_ca_provisioner | default('admin') }}
+        --provisioner-password-file /run/secrets/step_ca_provisioner_password
+        --ca-url https://127.0.0.1:{{ step_ca_port | default(9000) }}
+        --root /home/step/certs/root_ca.crt --force >/dev/null 2>&1;
+        docker exec {{ _c }} sh -c 'cat /tmp/ui.crt; echo ===; cat /tmp/ui.key; echo ===;
+        cat /home/step/certs/root_ca.crt; rm -f /tmp/ui.crt /tmp/ui.key'
+      vars:
+        _c: "{{ _ui_ca_container.stdout_lines[0] }}"
+      register: _ui_issued
+      changed_when: true
+      no_log: true
+      delegate_to: "{{ freebeer_ui_ca_node }}"
+
+    - name: Install the certificate, key and root
+      ansible.builtin.copy:
+        content: "{{ (_ui_issued.stdout.split('===\n'))[item.index] }}"
+        dest: "{{ freebeer_ui_data_dir }}/tls/{{ item.name }}"
+        owner: "1000"
+        group: "1000"
+        mode: "0600"
+      loop:
+        - { name: ui.crt, index: 0 }
+        - { name: ui.key, index: 1 }
+        - { name: root_ca.crt, index: 2 }
+      loop_control:
+        label: "{{ item.name }}"
+      no_log: true
+      register: _ui_tls

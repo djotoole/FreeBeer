@@ -3,13 +3,20 @@
   community.general.ldap_entry:
     dn: "uid={{ item.name }},{{ _identity_people_dn }}"
     objectClass: [inetOrgPerson, posixAccount, ldapPublicKey]
-    attributes:
+    attributes: "{{ _attrs | dict2items | rejectattr('value', 'equalto', []) | items2dict }}"
+  vars:
+    _name: "{{ item.full_name | default(item.name) }}"
+    _attrs:
       uid: "{{ item.name }}"
-      cn: "{{ item.full_name | default(item.name) }}"
-      sn: "{{ (item.full_name | default(item.name)).split() | last }}"
-      uidNumber: "{{ item.uid }}"
-      gidNumber: "{{ item.uid }}"
-      homeDirectory: "{{ identity_home_base }}/{{ item.name }}"
+      cn: "{{ _name }}"
+      sn: "{{ _name.split() | last }}"
+      givenName: "{{ [_name.split() | first] if _name.split() | length > 1 else [] }}"
+      mail: "{{ [item.email] if item.email is defined else [] }}"
+      uidNumber: "{{ item.uid | string }}"
+      gidNumber: "{{ item.uid | string }}"
+      homeDirectory: "{{ item.home | default(identity_home_base ~ '/' ~ item.name) }}"
+      loginShell: "{{ item.shell | default(identity_default_shell) }}"
+      sshPublicKey: "{{ item.ssh_keys | default([]) }}"
   loop: "{{ _identity_present_users }}"
   loop_control:
     label: "{{ item.name }}"
@@ -31,6 +38,7 @@
   loop: "{{ _identity_present_users }}"
   loop_control:
     label: "{{ item.name }}"
+  when: identity_directory_mode == 'sync'
 
 - name: List Kerberos principals
   ansible.builtin.command: kadmin.local -q listprincs
@@ -54,3 +62,21 @@
   when: (item.name ~ '@' ~ identity_realm) not in _identity_princs.stdout_lines
   changed_when: true
   no_log: "{{ item.name in identity_initial_passwords }}"
+
+# Administrators: "<user>/admin" principals (kadm5.acl and the slapd ACLs
+# trust them). They log in to freebeer-ui with this principal.
+- name: Create admin principals
+  ansible.builtin.command:
+    argv: [kadmin.local, -q, "{{ _cmd }}"]
+  vars:
+    _pw: "{{ identity_initial_passwords[item.name ~ '/admin'] | default('') }}"
+    _keyopt: "{{ ('+needchange -pw \"' ~ _pw ~ '\"') if _pw else '-randkey' }}"
+    _cmd: "addprinc {{ _keyopt }} {{ item.name }}/admin@{{ identity_realm }}"
+  register: _identity_kadmin
+  failed_when: _identity_kadmin.rc != 0 or _identity_kadmin.stderr is search(identity_kadmin_error_regex)
+  loop: "{{ _identity_present_users | selectattr('admin', 'defined') | selectattr('admin') | list }}"
+  loop_control:
+    label: "{{ item.name }}/admin"
+  when: (item.name ~ '/admin@' ~ identity_realm) not in _identity_princs.stdout_lines
+  changed_when: true
+  no_log: "{{ (item.name ~ '/admin') in identity_initial_passwords }}"

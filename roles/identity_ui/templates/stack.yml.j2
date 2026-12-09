@@ -1,0 +1,46 @@
+# {{ ansible_managed }}
+{% set primary = hostvars[identity_primary_server].identity_fqdn | default(identity_primary_server) %}
+{% macro node_ip(node) -%}
+{{ hostvars[node]._swarm_addr | default(hostvars[node].swarm_advertise_addr | default(hostvars[node].ansible_host | default(node))) }}
+{%- endmacro %}
+services:
+  web:
+    image: {{ freebeer_ui_image }}
+    environment:
+      FREEBEER_REALM: "{{ identity_realm }}"
+      FREEBEER_DOMAIN: "{{ identity_domain }}"
+      FREEBEER_BASE_DN: "{{ identity_base_dn }}"
+      FREEBEER_LDAP_URI: "ldap://{{ primary }}"
+      FREEBEER_KADMIN_SERVER: "{{ primary }}"
+      FREEBEER_UI_BIND: "0.0.0.0:{{ freebeer_ui_port }}"
+      FREEBEER_CA_URL: "{{ freebeer_ui_ca_url }}"
+      FREEBEER_UID_MIN: "{{ freebeer_ui_uid_min }}"
+      FREEBEER_GID_MIN: "{{ freebeer_ui_gid_min }}"
+      FREEBEER_HOME_BASE: "{{ freebeer_ui_home_base }}"
+      FREEBEER_DEFAULT_SHELL: "{{ freebeer_ui_default_shell }}"
+    networks: [hostnet]
+    volumes:
+      - {type: bind, source: {{ freebeer_ui_config_dir }}/krb5.conf, target: /etc/krb5.conf, read_only: true}
+      - {type: bind, source: {{ freebeer_ui_data_dir }}/tls, target: /var/lib/freebeer-ui/tls}
+{% if freebeer_ui_static_hosts %}
+    extra_hosts:
+{% for h in identity_server_hosts %}
+{% set _node = hostvars[h].freebeer_node | default('') %}
+      - "{{ hostvars[h].identity_fqdn | default(h) }}:{{ hostvars[h].identity_ip | default(node_ip(_node) if _node else hostvars[h].ansible_host | default(h)) }}"
+{% endfor %}
+      - "{{ step_ca_fqdn | default('ca.' ~ identity_domain) }}:{{ node_ip(freebeer_ui_ca_node) }}"
+{% endif %}
+    deploy:
+      replicas: 1
+      placement:
+        constraints: ["node.labels.freebeer.ui == true"]
+      restart_policy:
+        condition: any
+        delay: 5s
+      update_config:
+        order: stop-first      # host port cannot be shared during an update
+
+networks:
+  hostnet:
+    external: true
+    name: host

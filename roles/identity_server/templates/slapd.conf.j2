@@ -1,4 +1,5 @@
 # {{ ansible_managed }}
+{% set _admin_dn = '^uid=[a-z_][a-z0-9_-]*/admin(,cn=[^,]+)?,cn=gssapi,cn=auth$' %}
 include     /etc/openldap/schema/core.schema
 include     /etc/openldap/schema/cosine.schema
 include     /etc/openldap/schema/inetorgperson.schema
@@ -36,10 +37,32 @@ index cn                            eq,sub
 index krbPrincipalName              eq,sub
 index entryCSN,entryUUID            eq
 
+# Administrators are Kerberos "<user>/admin" principals (the same ones
+# kadm5.acl trusts), e.g. alice/admin. They manage people and groups, which is
+# what freebeer-ui does on their behalf with their own ticket.
+
 # Kerberos keys and the realm container: root (KDC/kadmind) only.
 access to dn.subtree="cn=krbcontainer,{{ identity_base_dn }}"
     by * none
 access to attrs=userPassword,krbPrincipalKey,krbPwdHistory,krbMKey,krbExtraData
+    by * none
+# Kerberos policy on user entries is changed through kadmin, never directly.
+access to attrs=krbPrincipalName,krbCanonicalName,krbTicketFlags,krbPrincipalExpiration,krbPasswordExpiration,krbLastPwdChange,krbLoginFailedCount,krbLastSuccessfulAuth,krbLastFailedAuth,krbPrincipalAuthInd,krbPrincipalAliases,krbTicketPolicyReference,krbPwdPolicyReference,krbMaxTicketLife,krbMaxRenewableAge,krbPrincipalType,krbObjectReferences,krbAllowedToDelegateTo,krbUPEnabled
+    by users read
+    by * none
+# Users keep their own SSH keys.
+access to dn.subtree="ou=people,{{ identity_base_dn }}" attrs=sshPublicKey
+    by self write
+    by dn.regex="{{ _admin_dn }}" write
+    by users read
+    by * none
+access to dn.subtree="ou=people,{{ identity_base_dn }}"
+    by dn.regex="{{ _admin_dn }}" write
+    by users read
+    by * none
+access to dn.subtree="ou=groups,{{ identity_base_dn }}"
+    by dn.regex="{{ _admin_dn }}" write
+    by users read
     by * none
 # Everything else: readable by any Kerberos-authenticated user or host.
 access to *

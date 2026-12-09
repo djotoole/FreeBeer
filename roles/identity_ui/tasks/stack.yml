@@ -1,0 +1,54 @@
+---
+- name: Check whether the service exists
+  ansible.builtin.command: docker service inspect --format ok {{ freebeer_ui_stack }}_web
+  register: _ui_existing
+  changed_when: false
+  failed_when: false
+  delegate_to: "{{ swarm_primary_manager }}"
+
+- name: Create the stack directory on the manager
+  ansible.builtin.file:
+    path: /etc/freebeer
+    state: directory
+    mode: "0755"
+  delegate_to: "{{ swarm_primary_manager }}"
+
+- name: Write the stack file
+  ansible.builtin.template:
+    src: stack.yml.j2
+    dest: /etc/freebeer/ui-stack.yml
+    mode: "0644"
+  delegate_to: "{{ swarm_primary_manager }}"
+
+- name: Deploy the stack
+  community.docker.docker_stack:
+    name: "{{ freebeer_ui_stack }}"
+    compose: [/etc/freebeer/ui-stack.yml]
+    resolve_image: "{{ 'never' if freebeer_ui_image_build else 'changed' }}"
+    state: present
+  delegate_to: "{{ swarm_primary_manager }}"
+
+# Bind-mounted files and a rebuilt image under the same tag are invisible to
+# Swarm: restart the service when they change.
+- name: Restart the UI after a config, certificate or image change
+  ansible.builtin.command: docker service update --force --detach {{ freebeer_ui_stack }}_web
+  when:
+    - _ui_existing.rc == 0
+    - _ui_config is changed or (_ui_tls | default({})) is changed or (_ui_image | default({})) is changed
+  delegate_to: "{{ swarm_primary_manager }}"
+  changed_when: true
+
+- name: Wait for the UI to become healthy
+  ansible.builtin.command: >-
+    docker ps --quiet
+    --filter label=com.docker.swarm.service.name={{ freebeer_ui_stack }}_web
+    --filter health=healthy
+  register: _ui_container
+  until: _ui_container.stdout_lines | length == 1
+  retries: "{{ freebeer_ui_wait_retries }}"
+  delay: "{{ freebeer_ui_wait_delay }}"
+  changed_when: false
+
+- name: Show where the UI is
+  ansible.builtin.debug:
+    msg: "freebeer-ui: https://{{ freebeer_ui_fqdn }}:{{ freebeer_ui_port }}/ (sign in as <user>/admin to manage people)"

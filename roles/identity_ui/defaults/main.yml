@@ -1,0 +1,36 @@
+---
+# freebeer-ui runs as its own stack, pinned to freebeer_ui_node (label
+# freebeer.ui, set by swarm_cluster), with host networking. It needs step-ca
+# (step_ca_enabled) for its TLS certificate.
+freebeer_ui_enabled: false
+freebeer_ui_node: "{{ groups['swarm_nodes'] | first }}"
+swarm_primary_manager: "{{ groups['swarm_nodes'] | first }}"
+
+freebeer_ui_fqdn: "id.{{ identity_domain }}"
+freebeer_ui_port: 8443        # unprivileged; put 443 in front with a proxy if wanted
+freebeer_ui_stack: freebeer-ui
+freebeer_ui_image: freebeer-ui:latest
+freebeer_ui_image_build: true
+freebeer_ui_build_dir: /var/lib/freebeer/build/ui
+freebeer_ui_config_dir: /etc/freebeer/ui
+freebeer_ui_data_dir: /srv/freebeer/ui
+
+# First ids handed out to people and groups created in the UI.
+freebeer_ui_uid_min: 10001
+freebeer_ui_gid_min: 20001
+freebeer_ui_home_base: /home
+freebeer_ui_default_shell: /bin/sh
+
+# The UI's certificate comes from step-ca (admin provisioner) when missing or
+# about to expire; the container renews it from then on.
+freebeer_ui_cert_reissue_within: 1h
+freebeer_ui_ca_url: "https://{{ step_ca_fqdn | default('ca.' ~ identity_domain) }}:{{ step_ca_port | default(9000) }}"
+freebeer_ui_ca_node: "{{ step_ca_node | default(groups['swarm_nodes'] | first) }}"
+freebeer_ui_ca_service: "{{ step_ca_stack | default('stepca') }}_ca"
+
+# Write the identity servers and the CA into the container's /etc/hosts
+# (their nodes' addresses). Turn off once DNS resolves them.
+freebeer_ui_static_hosts: true
+
+freebeer_ui_wait_retries: 40
+freebeer_ui_wait_delay: 5
