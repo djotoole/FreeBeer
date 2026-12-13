@@ -1,0 +1,176 @@
+# FreeBeer on Docker Swarm, as one stack, without Ansible doing the deploy.
+#
+#   swarm/render.sh                 render the configs from the inventory
+#   swarm/deploy.sh                 create the secrets, then deploy the stack
+#
+# deploy.sh reads swarm/freebeer.env (copy freebeer.env.example) and exports
+# it, since `docker stack deploy` does not read .env files. Use this stack or
+# the Ansible roles (playbooks/swarm.yml) for a cluster, not both: they keep
+# their data in different places.
+#
+# Every service uses the host network: clients see the node's address, the
+# KDC sees real client addresses, and nothing goes through the routing mesh.
+# Services are pinned with node labels, the same ones the Ansible roles use:
+#   docker node update --label-add freebeer.idm1=true pi1
+#   docker node update --label-add freebeer.ca=true   pi1
+#   docker node update --label-add freebeer.ui=true   pi1
+# The UI and its certificate job must share a node with the CA.
+#
+# The images must exist on the labelled node (build them there, or push them
+# to a registry and set the *_IMAGE variables).
+
+x-pinned: &restart
+  restart_policy:
+    condition: any
+    delay: 5s
+  update_config:
+    order: stop-first          # host ports cannot be shared during an update
+
+services:
+  # Primary FreeBeer server: OpenLDAP, the KDC and kadmind.
+  # A second server (idm2) waits for LDAP replication; without it, it would
+  # be a separate, empty directory.
+  idm1:
+    image: ${FREEBEER_SERVER_IMAGE:-freebeer-server:latest}
+    hostname: ${IDM1_FQDN:?set IDM1_FQDN}
+    environment:
+      FREEBEER_DOMAIN: ${FREEBEER_DOMAIN:?set FREEBEER_DOMAIN}
+      FREEBEER_REALM: ${FREEBEER_REALM:?set FREEBEER_REALM}
+      FREEBEER_BASE_DN: ${FREEBEER_BASE_DN:?set FREEBEER_BASE_DN}
+      FREEBEER_FQDN: ${IDM1_FQDN}
+      FREEBEER_KADMIND: "1"
+    networks: [hostnet]
+    volumes:
+      - idm1-openldap:/var/lib/openldap
+      - idm1-krb5kdc:/var/lib/krb5kdc
+    configs:
+      - {source: slapd_conf, target: /etc/openldap/slapd.conf}
+      - {source: kdc_conf, target: /etc/krb5kdc/kdc.conf}
+      - {source: krb5_conf, target: /etc/krb5.conf}
+    secrets:
+      - freebeer_master_password
+    stop_grace_period: 30s
+    deploy:
+      <<: *restart
+      placement:
+        constraints: ["node.labels.freebeer.idm1 == true"]
+
+  # Certificate authority. Creates itself on first start.
+  ca:
+    image: ${STEP_CA_IMAGE:-freebeer-step-ca:latest}
+    environment:
+      STEP_CA_NAME: ${CA_NAME:-FreeBeer CA}
+      STEP_CA_DNS: ${CA_FQDN:?set CA_FQDN},localhost,127.0.0.1
+      STEP_CA_PORT: ${CA_PORT:-9000}
+      STEP_CA_PROVISIONER: ${CA_PROVISIONER:-admin}
+      STEP_CA_ACME: ${CA_ACME:-1}
+      STEP_CA_SSH: ${CA_SSH:-0}
+      STEP_CA_MAX_CERT_DURATION: ${CA_MAX_CERT_DURATION:-2160h}
+    networks: [hostnet]
+    volumes:
+      - ca-data:/home/step
+    secrets:
+      - step_ca_password
+      - step_ca_provisioner_password
+    deploy:
+      <<: *restart
+      placement:
+        constraints: ["node.labels.freebeer.ca == true"]
+
+  # One-off job: issues the UI's first certificate (and a new one if the UI
+  # was down past its expiry). The UI renews it itself after that, with no
+  # secret. Runs on the CA's node, as the CA's own files hold the root.
+  ui-cert:
+    image: ${STEP_CA_IMAGE:-freebeer-step-ca:latest}
+    entrypoint: ["sh", "/usr/local/bin/ui-cert"]
+    user: "0"                   # writes into the UI's volume, then hands it to uid 1000
+    environment:
+      UI_FQDN: ${UI_FQDN:?set UI_FQDN}
+      CA_PORT: ${CA_PORT:-9000}
+      CA_PROVISIONER: ${CA_PROVISIONER:-admin}
+    networks: [hostnet]
+    volumes:
+      - ca-data:/home/step:ro
+      - ui-tls:/tls
+    configs:
+      - {source: ui_cert_sh, target: /usr/local/bin/ui-cert}
+    secrets:
+      - step_ca_provisioner_password
+    deploy:
+      mode: replicated-job
+      restart_policy:
+        condition: on-failure
+        delay: 10s
+      placement:
+        constraints:
+          - "node.labels.freebeer.ca == true"
+          - "node.labels.freebeer.ui == true"
+
+  # Web UI. Restarts until ui-cert has delivered its certificate.
+  ui:
+    image: ${FREEBEER_UI_IMAGE:-freebeer-ui:latest}
+    environment:
+      FREEBEER_REALM: ${FREEBEER_REALM}
+      FREEBEER_DOMAIN: ${FREEBEER_DOMAIN}
+      FREEBEER_BASE_DN: ${FREEBEER_BASE_DN}
+      FREEBEER_LDAP_URI: ldap://${IDM1_FQDN}
+      FREEBEER_KADMIN_SERVER: ${IDM1_FQDN}
+      FREEBEER_UI_BIND: 0.0.0.0:${UI_PORT:-8443}
+      FREEBEER_CA_URL: https://${CA_FQDN}:${CA_PORT:-9000}
+      FREEBEER_CA_PROVISIONER: ${CA_PROVISIONER:-admin}
+      FREEBEER_UID_MIN: ${UI_UID_MIN:-10001}
+      FREEBEER_GID_MIN: ${UI_GID_MIN:-20001}
+      FREEBEER_HOME_BASE: ${UI_HOME_BASE:-/home}
+      FREEBEER_DEFAULT_SHELL: ${UI_DEFAULT_SHELL:-/bin/sh}
+    networks: [hostnet]
+    extra_hosts:                # without DNS for these names
+      - "${IDM1_FQDN}:${IDM1_IP:?set IDM1_IP}"
+      - "${CA_FQDN}:${CA_IP:?set CA_IP}"
+    volumes:
+      - ui-tls:/var/lib/freebeer-ui/tls
+      - ui-state:/var/lib/freebeer-ui/state
+    configs:
+      - {source: krb5_conf, target: /etc/krb5.conf}
+    deploy:
+      <<: *restart
+      placement:
+        constraints: ["node.labels.freebeer.ui == true"]
+
+networks:
+  hostnet:
+    external: true
+    name: host
+
+# Local volumes on the node each service is pinned to.
+volumes:
+  idm1-openldap:
+  idm1-krb5kdc:
+  ca-data:
+  ui-tls:
+  ui-state:
+
+# Swarm configs cannot change in place: deploy.sh puts a checksum of each
+# file in its name, so an edited file becomes a new config on the next deploy.
+configs:
+  slapd_conf:
+    name: freebeer_slapd_conf_${SLAPD_CONF_SUM:-0}
+    file: ./config/slapd.conf
+  kdc_conf:
+    name: freebeer_kdc_conf_${KDC_CONF_SUM:-0}
+    file: ./config/kdc.conf
+  krb5_conf:
+    name: freebeer_krb5_conf_${KRB5_CONF_SUM:-0}
+    file: ./config/krb5.conf
+  ui_cert_sh:
+    name: freebeer_ui_cert_${UI_CERT_SUM:-0}
+    file: ./ui-cert.sh
+
+# Created by deploy.sh (or by hand with `docker secret create`). The names
+# match the Ansible roles'.
+secrets:
+  freebeer_master_password:
+    external: true
+  step_ca_password:
+    external: true
+  step_ca_provisioner_password:
+    external: true

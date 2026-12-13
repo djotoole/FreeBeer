@@ -1,0 +1,25 @@
+---
+# Render the primary server's configs into swarm/config/, from the same
+# templates and inventory the Ansible roles use. Run with swarm/render.sh.
+- name: Render FreeBeer configs for swarm/compose.yml
+  hosts: "{{ render_host | default('identity_servers[0]') }}"
+  gather_facts: false
+  vars_files:
+    - ../roles/identity_defaults/defaults/main.yml
+    - ../roles/identity_swarm/defaults/main.yml
+  tasks:
+    - name: Render
+      ansible.builtin.template:
+        src: "{{ item.src }}"
+        dest: "{{ render_dir | default(playbook_dir ~ '/config') }}/{{ item.dest }}"
+        mode: "0644"
+      loop:
+        - { src: ../roles/identity_server/templates/slapd.conf.j2, dest: slapd.conf }
+        - { src: ../roles/identity_server/templates/kdc.conf.j2, dest: kdc.conf }
+        - { src: ../roles/identity_common/templates/krb5.conf.j2, dest: krb5.conf }
+      loop_control:
+        label: "{{ item.dest }}"
+      vars:
+        identity_kdc_logging: "{{ freebeer_kdc_logging }}"
+      delegate_to: localhost
+      become: false

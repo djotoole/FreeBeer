@@ -339,12 +339,45 @@ ACME clients (certbot, Caddy, Traefik, acme.sh) use the directory
 Back up `/srv/freebeer/ca`: it holds the CA keys (encrypted with
 `step_ca_password`). Losing it means re-issuing every certificate.
 
+### Without Ansible: `swarm/compose.yml`
+
+The same services as one stack (`freebeer`), for `docker stack deploy` or
+Portainer: `idm1`, `ca`, `ui`, plus `ui-cert`, a one-off job that issues
+the UI's first certificate. Ansible still renders the configs and still
+manages people (`playbooks/directory.yml`) and clients; it only stops
+deploying the containers. Use this stack or `playbooks/swarm.yml` for a
+cluster, not both: the stack keeps its data in Docker volumes, the roles
+in `/srv/freebeer`.
+
+```sh
+cp swarm/freebeer.env.example swarm/freebeer.env   # names, addresses
+swarm/render.sh                                    # configs from the inventory
+docker node update --label-add freebeer.idm1=true pi1
+docker node update --label-add freebeer.ca=true pi1
+docker node update --label-add freebeer.ui=true pi1
+swarm/deploy.sh                                    # on a manager
+```
+
+- `deploy.sh` asks for each missing secret (`freebeer_master_password`,
+  `step_ca_password`, `step_ca_provisioner_password`) and stores it only
+  as a Swarm secret. It names each config after its checksum, so an
+  edited config file is rolled out on the next deploy.
+- Build or load the images on the labelled node first, or push them to a
+  registry and set the `*_IMAGE` variables.
+- The UI and `ui-cert` must run on the CA's node: the job reads the root
+  from the CA's volume. The UI restarts until the job has delivered its
+  certificate, then renews it itself.
+- Only `idm1`: a second server needs LDAP replication (not done yet).
+- Back up the volumes `freebeer_ca-data`, `freebeer_idm1-openldap` and
+  `freebeer_idm1-krb5kdc` on their node.
+
 ## Testing
 
 ```sh
 tests/container/run.sh   # server role on a plain (container) host
 tests/image/run.sh       # freebeer-server image, managed through docker exec
 tests/swarm/run.sh       # Swarm: node setup, stack deploy, enrollment, step-ca
+tests/compose/run.sh     # swarm/compose.yml with render.sh and deploy.sh
 ```
 
 The Swarm test runs Docker inside a **privileged** container standing in for
