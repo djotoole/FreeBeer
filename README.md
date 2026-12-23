@@ -420,3 +420,7 @@ repeats the checks, to prove that all state lives in the volumes.
   OCSP).
 - Password pass-through (`{SASL}` via saslauthd) for apps that only support
   LDAP simple binds.
+
+## License
+
+Apache License 2.0, see [LICENSE](LICENSE).
