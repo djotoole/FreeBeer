@@ -4,3 +4,4 @@ inventory/group_vars/all/vault.yml
 # swarm/compose.yml local settings and rendered configs
 swarm/freebeer.env
 swarm/config/
+__pycache__/
