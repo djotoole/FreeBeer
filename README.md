@@ -1,5 +1,9 @@
 # FreeBeer
 
+> **Status: alpha.** FreeBeer works end to end and is tested, but it is
+> young: expect changes, and don't rely on it in production yet. See
+> [Not done yet](#not-done-yet) for what is missing.
+
 A FreeIPA-style identity service with a small footprint, aimed at a
 Raspberry Pi 4 running Alpine Linux. It provides Kerberos single sign-on,
 POSIX users and groups, SSH keys, host access rules and sudo rules, using only
