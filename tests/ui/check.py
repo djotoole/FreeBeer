@@ -12,12 +12,12 @@ alice. The shell part of the test checks those from a client.
 import http.cookiejar
 import io
 import re
-import zipfile
 import ssl
 import sys
 import urllib.error
 import urllib.parse
 import urllib.request
+import zipfile
 
 BASE = sys.argv[1].rstrip("/")
 CA = sys.argv[2] if len(sys.argv) > 2 else None

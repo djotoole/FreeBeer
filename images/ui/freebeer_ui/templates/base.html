@@ -4,11 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{% block title %}{% endblock %} · FreeBeer</title>
+<link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body>
 <header class="top">
-  <a class="brand" href="{{ url_for('index') }}"><span class="mark">FB</span> FreeBeer <small>{{ site.realm }}</small></a>
+  <a class="brand" href="{{ url_for('index') }}"><img class="mark" src="{{ url_for('static', filename='logo/freebeer-app-icon.svg') }}" alt="" width="30" height="30"> FreeBeer <small>{{ site.realm }}</small></a>
   {% if me %}
   <nav>
     {% if is_admin %}

@@ -1,18 +1,22 @@
 /* freebeer-ui: one small stylesheet, light and dark, no JavaScript. */
 :root {
-  /* slate + teal */
-  --bg: #f5f7f8; --card: #fff; --text: #16202a; --muted: #5b6873; --line: #dde3e7;
-  --accent: #07777a; --accent-ink: #fff; --accent-soft: #e3f3f3;
-  --ok: #1f7a4d; --ok-soft: #e5f4ec; --err: #b3261e; --err-soft: #fbe9e7;
+  /* FreeBeer: amber + stout, from the FreeBeer design system */
+  --bg: #fbf8f1; --card: #fff; --text: #1f1810; --muted: #5e5345; --line: #e4dccb;
+  --control-line: #8f8270;
+  --accent: #8a5600; --accent-soft: #f3e7cc;
+  --brand: #e9a23b; --brand-ink: #1f1810;
+  --ok: #1d6a84; --ok-soft: #e2eff3; --err: #b42318; --err-soft: #fbe9e7;
   --warn: #8a5a00; --warn-soft: #fff4d6; --radius: 10px;
-  font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font: 15px/1.5 "Fira Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   color-scheme: light dark;
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #0f1519; --card: #172026; --text: #e3eaee; --muted: #95a4ae; --line: #26323a;
-    --accent: #3cc2c4; --accent-ink: #062224; --accent-soft: #11292c;
-    --ok: #6fcf9b; --ok-soft: #142820; --err: #f2938b; --err-soft: #321a1b;
+    --bg: #17130e; --card: #221c15; --text: #f4ede1; --muted: #b8ac9a; --line: #33291f;
+    --control-line: #7a6d5c;
+    --accent: #f0b04e; --accent-soft: #3b3022;
+    --brand: #f0b04e; --brand-ink: #1f1810;
+    --ok: #6cc3df; --ok-soft: #12262d; --err: #ff8a7a; --err-soft: #321a1b;
     --warn: #f0c060; --warn-soft: #2c2614;
   }
 }
@@ -34,10 +38,7 @@ small, .muted { color: var(--muted); }
 }
 .brand { font-weight: 650; color: var(--text); display: flex; align-items: center; gap: .5rem; }
 .brand small { font-weight: 400; }
-.mark {
-  display: inline-grid; place-items: center; width: 1.9rem; height: 1.9rem; border-radius: 8px;
-  background: var(--accent); color: var(--accent-ink); font-size: .8rem; letter-spacing: .02em;
-}
+.mark { display: block; width: 1.9rem; height: 1.9rem; }
 .top nav { display: flex; gap: .25rem; flex: 1; }
 .top nav a { color: var(--muted); padding: .35rem .7rem; border-radius: 7px; }
 .top nav a:hover { color: var(--text); background: var(--bg); text-decoration: none; }
@@ -84,7 +85,7 @@ form label { display: block; margin-bottom: .9rem; font-weight: 500; }
 form label small { display: block; font-weight: 400; }
 input:not([type=checkbox]), textarea {
   display: block; width: 100%; margin-top: .3rem; padding: .55rem .7rem; font: inherit;
-  color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 8px;
+  color: var(--text); background: var(--bg); border: 1px solid var(--control-line); border-radius: 8px;
 }
 textarea { font-size: .85rem; resize: vertical; }
 input:focus, textarea:focus, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
@@ -95,10 +96,10 @@ label.check small { display: inline; }
 
 button, .button {
   display: inline-block; font: inherit; font-weight: 550; cursor: pointer; padding: .5rem 1rem;
-  border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--text);
+  border-radius: 8px; border: 1px solid var(--control-line); background: var(--card); color: var(--text);
 }
-button:hover, .button:hover { border-color: var(--muted); text-decoration: none; }
-button.primary, .button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+button:hover, .button:hover { border-color: var(--text); text-decoration: none; }
+button.primary, .button.primary { background: var(--brand); border-color: var(--brand); color: var(--brand-ink); }
 button.danger { color: var(--err); border-color: var(--err); background: transparent; }
 button.danger:hover { background: var(--err-soft); }
 button.link { border: 0; background: none; padding: 0; color: var(--muted); font-weight: 400; }
@@ -119,7 +120,7 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 .row { display: grid; grid-template-columns: 1fr 1fr; gap: 0 1rem; }
 @media (max-width: 760px) { .row { grid-template-columns: 1fr; } }
 select { display: block; width: 100%; margin-top: .3rem; padding: .5rem .6rem; font: inherit;
-  color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; }
+  color: var(--text); background: var(--bg); border: 1px solid var(--control-line); border-radius: 8px; }
 details summary { cursor: pointer; color: var(--accent); margin-bottom: .75rem; }
 .inline { display: inline; }
 .inline button { padding: .2rem .6rem; font-size: .85rem; }
